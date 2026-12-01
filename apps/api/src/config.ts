@@ -1,9 +1,5 @@
 import {
-  ClaudeMessageClassifier,
-  ClaudeReplySuggester,
   CompositeChannelGateway,
-  createClaudeClient,
-  DEFAULT_CLAUDE_MODEL,
   FallbackClassifier,
   FallbackSuggester,
   MessengerGateway,
@@ -12,6 +8,12 @@ import {
   TemplateReplySuggester,
   ZaloGateway,
 } from "@inbox/adapters";
+import {
+  ClaudeMessageClassifier,
+  ClaudeReplySuggester,
+  createClaudeClient,
+  DEFAULT_CLAUDE_MODEL,
+} from "@inbox/adapters/claude";
 import type { AppDeps } from "./app";
 
 /** Composition root: wires adapters from environment variables. */
@@ -43,7 +45,10 @@ export function depsFromEnv(env: NodeJS.ProcessEnv = process.env): AppDeps {
       new MockChannelGateway(),
     ),
     ...(env.MESSENGER_VERIFY_TOKEN ? { messengerVerifyToken: env.MESSENGER_VERIFY_TOKEN } : {}),
-    corsOrigins: (env.CORS_ORIGINS ?? "").split(",").map((s) => s.trim()).filter(Boolean),
+    corsOrigins: (env.CORS_ORIGINS ?? "")
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean),
     rateLimitPerMinute: Number(env.RATE_LIMIT_PER_MINUTE ?? 30),
     ...(env.BUSINESS_CONTEXT ? { businessContext: env.BUSINESS_CONTEXT } : {}),
   };

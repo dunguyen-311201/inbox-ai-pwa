@@ -51,7 +51,9 @@ describe("API", () => {
       json({
         channel: "messenger",
         customer: { externalId: "1", displayName: "An" },
-        history: [{ id: "1", direction: "inbound", text: "Shop ơi", sentAt: new Date().toISOString() }],
+        history: [
+          { id: "1", direction: "inbound", text: "Shop ơi", sentAt: new Date().toISOString() },
+        ],
         classification: null,
       }),
     );

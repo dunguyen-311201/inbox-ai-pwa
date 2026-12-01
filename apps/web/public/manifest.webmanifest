@@ -1,0 +1,18 @@
+{
+  "name": "Inbox AI – Trợ lý trả lời tin nhắn",
+  "short_name": "Inbox AI",
+  "description": "Phân loại tin nhắn TikTok, Messenger, Zalo và gợi ý trả lời bằng Claude AI",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f6f7fb",
+  "theme_color": "#4f46e5",
+  "lang": "vi",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

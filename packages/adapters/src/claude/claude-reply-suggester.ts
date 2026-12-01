@@ -1,6 +1,7 @@
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { type ReplySuggester, ReplySuggestion, type SuggestInput } from "@inbox/core";
-import { type ClaudeOptions, type ClaudeParseClient, DEFAULT_CLAUDE_MODEL } from "./client";
+import type { ClaudeOptions, ClaudeParseClient } from "./client";
+import { DEFAULT_CLAUDE_MODEL } from "./models";
 import { buildSuggestPrompt, SUGGESTER_SYSTEM } from "./prompts";
 import { SuggestionsSchema } from "./schemas";
 

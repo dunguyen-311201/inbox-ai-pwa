@@ -1,8 +1,16 @@
-import { InMemoryConversationRepository, parseMessengerWebhook, parseTikTokWebhook, parseZaloWebhook, RandomIds, SystemClock } from "@inbox/adapters";
 import {
+  InMemoryConversationRepository,
+  parseMessengerWebhook,
+  parseTikTokWebhook,
+  parseZaloWebhook,
+  RandomIds,
+  SystemClock,
+} from "@inbox/adapters";
+import {
+  CATEGORIES,
   CHANNELS,
-  Classification,
   type ChannelGateway,
+  Classification,
   type Conversation,
   type ConversationRepository,
   GenerateReplySuggestions,
@@ -10,12 +18,11 @@ import {
   ListInbox,
   type MessageClassifier,
   NotFoundError,
+  PRIORITIES,
   ReceiveIncomingMessage,
   type ReplySuggester,
-  SendReply,
-  CATEGORIES,
-  PRIORITIES,
   SENTIMENTS,
+  SendReply,
 } from "@inbox/core";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -68,7 +75,10 @@ const SuggestBody = z.object({
 const toMessages = (h: z.infer<typeof MessageDto>[]) =>
   h.map((m) => ({ ...m, sentAt: new Date(m.sentAt) }));
 
-const view = (c: Conversation) => ({ ...c.toSnapshot(), urgent: c.classification?.isUrgent() ?? false });
+const view = (c: Conversation) => ({
+  ...c.toSnapshot(),
+  urgent: c.classification?.isUrgent() ?? false,
+});
 
 /** HTTP driving adapter (Hono). Pure factory → easy to test with app.request(). */
 export function createApp(deps: AppDeps) {
@@ -94,7 +104,10 @@ export function createApp(deps: AppDeps) {
     return c.json({ error: "internal_error" }, 500);
   });
 
-  const aiGuard = async (c: Parameters<Parameters<typeof app.use>[1]>[0], next: () => Promise<void>) => {
+  const aiGuard = async (
+    c: Parameters<Parameters<typeof app.use>[1]>[0],
+    next: () => Promise<void>,
+  ) => {
     const key = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "anon";
     if (!limiter(key)) return c.json({ error: "rate_limited" }, 429);
     await next();
@@ -161,13 +174,19 @@ export function createApp(deps: AppDeps) {
     return c.json({ conversations: list.map(view) });
   });
   app.post("/conversations/:id/suggestions", async (c) => {
-    const s = await new GenerateReplySuggestions(repo, deps.suggester, deps.businessContext).execute({
+    const s = await new GenerateReplySuggestions(
+      repo,
+      deps.suggester,
+      deps.businessContext,
+    ).execute({
       conversationId: c.req.param("id"),
     });
     return c.json({ suggestions: s.map((x) => x.toJSON()) });
   });
   app.post("/conversations/:id/reply", async (c) => {
-    const body = z.object({ text: z.string().trim().min(1).max(1000) }).safeParse(await c.req.json());
+    const body = z
+      .object({ text: z.string().trim().min(1).max(1000) })
+      .safeParse(await c.req.json());
     if (!body.success) return c.json({ error: "invalid_body" }, 400);
     const conv = await new SendReply(repo, deps.gateway, clock, ids).execute({
       conversationId: c.req.param("id"),

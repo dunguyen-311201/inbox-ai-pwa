@@ -1,6 +1,7 @@
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { Classification, type ClassifyInput, type MessageClassifier } from "@inbox/core";
-import { type ClaudeOptions, type ClaudeParseClient, DEFAULT_CLAUDE_MODEL } from "./client";
+import type { ClaudeOptions, ClaudeParseClient } from "./client";
+import { DEFAULT_CLAUDE_MODEL } from "./models";
 import { CLASSIFIER_SYSTEM, formatHistory } from "./prompts";
 import { ClassificationSchema } from "./schemas";
 
