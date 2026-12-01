@@ -35,6 +35,8 @@ export interface AppDeps {
   gateway: ChannelGateway;
   repo?: ConversationRepository;
   aiEnabled: boolean;
+  /** Which AI vendor backs classify/suggest: claude, gemini, openai, or none (rules only). */
+  provider?: string;
   model: string;
   messengerVerifyToken?: string;
   corsOrigins?: string[];
@@ -115,7 +117,9 @@ export function createApp(deps: AppDeps) {
   app.use("/classify", aiGuard);
   app.use("/suggest", aiGuard);
 
-  app.get("/health", (c) => c.json({ ok: true, ai: deps.aiEnabled, model: deps.model }));
+  app.get("/health", (c) =>
+    c.json({ ok: true, ai: deps.aiEnabled, provider: deps.provider ?? "none", model: deps.model }),
+  );
 
   app.post("/classify", async (c) => {
     const parsed = ClassifyBody.safeParse(await c.req.json().catch(() => null));

@@ -139,6 +139,7 @@ describe("LlmReplySuggester", () => {
       channel: "messenger",
       customer: { externalId: "1", displayName: "An" },
       history: [],
+      classification: null,
     });
     expect(s).toHaveLength(3);
     expect(s[0]!.tone).toBe("friendly");

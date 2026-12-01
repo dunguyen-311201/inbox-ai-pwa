@@ -34,6 +34,7 @@ Quy tắc phụ thuộc: `apps/* → adapters → core`. Core không bao giờ p
 ## Claude API
 - SDK `@anthropic-ai/sdk`, `messages.parse` + `zodOutputFormat` (structured outputs). Model mặc định
   `claude-opus-5-5`, effort `low` (cấu hình `CLAUDE_MODEL`). Không gửi `temperature`, `budget_tokens`, prefill.
+- Gemini/OpenAI (ADR-0013): `packages/adapters/src/llm`, gọi `fetch` thuần, chọn bằng `AI_PROVIDER` trong `apps/api/src/config.ts`.
 - Luôn bọc adapter AI bằng `FallbackClassifier` / `FallbackSuggester` để app không chết khi API lỗi/refusal.
 - Không bao giờ log hoặc commit API key. Key chỉ nằm ở env (`ANTHROPIC_API_KEY`) hoặc Doppler/Vercel.
 - Prompt nằm ở `packages/adapters/src/claude/prompts.ts`; đổi prompt phải cập nhật test adapter.

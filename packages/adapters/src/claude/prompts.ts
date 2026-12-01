@@ -1,4 +1,10 @@
-import { CATEGORY_LABELS, CHANNEL_LABELS, type Message, type SuggestInput } from "@inbox/core";
+import {
+  CATEGORY_LABELS,
+  CHANNEL_LABELS,
+  type ClassifyInput,
+  type Message,
+  type SuggestInput,
+} from "@inbox/core";
 
 const categoryGuide = Object.entries(CATEGORY_LABELS)
   .map(([k, v]) => `- ${k}: ${v}`)
@@ -51,4 +57,15 @@ export function buildSuggestPrompt(input: SuggestInput): string {
   parts.push(`<conversation>\n${formatHistory(input.history)}\n</conversation>`);
   parts.push("Viết 3 câu trả lời cho tin nhắn mới nhất của khách.");
   return parts.join("\n\n");
+}
+
+export function buildClassifyPrompt({ text, channel, history }: ClassifyInput): string {
+  const context = history && history.length > 1 ? formatHistory(history.slice(0, -1), 6) : "";
+  return [
+    `Kênh: ${channel}`,
+    context ? `<previous_messages>\n${context}\n</previous_messages>` : "",
+    `<message>\n${text}\n</message>`,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
 }

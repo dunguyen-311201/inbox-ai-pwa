@@ -14,3 +14,4 @@
 | [0010](0010-polyglot-services.md) | Chính sách đa ngôn ngữ | Chấp nhận |
 | [0011](0011-testing-strategy.md) | Vitest TDD + Playwright | Chấp nhận |
 | [0012](0012-ui-design-language.md) | Ngôn ngữ thiết kế UI | Chấp nhận |
+| [0013](0013-multiple-ai-providers.md) | Nhiều nhà cung cấp AI: Claude, Gemini, OpenAI | Chấp nhận |
