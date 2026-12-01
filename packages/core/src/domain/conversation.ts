@@ -1,0 +1,173 @@
+import type { Channel } from "./channel";
+import { Classification, type ClassificationProps } from "./classification";
+import { DomainError } from "./errors";
+import type { DomainEvent } from "./events";
+import type { Message } from "./message";
+import { ReplySuggestion, type ReplySuggestionProps } from "./reply-suggestion";
+
+export type ConversationStatus = "open" | "replied" | "archived";
+
+export interface Customer {
+  readonly externalId: string;
+  readonly displayName: string;
+  readonly avatarUrl?: string;
+}
+
+export interface ConversationSnapshot {
+  id: string;
+  channel: Channel;
+  customer: Customer;
+  status: ConversationStatus;
+  openedAt: string;
+  unreadCount: number;
+  messages: { id: string; direction: Message["direction"]; text: string; sentAt: string }[];
+  classification: ClassificationProps | null;
+  suggestions: ReplySuggestionProps[];
+}
+
+interface NewMessage {
+  id: string;
+  text: string;
+  sentAt: Date;
+}
+
+/**
+ * Aggregate root: one customer thread on one channel.
+ * All state changes go through methods so invariants hold.
+ */
+export class Conversation {
+  private _messages: Message[] = [];
+  private _status: ConversationStatus = "open";
+  private _unread = 0;
+  private _classification: Classification | null = null;
+  private _suggestions: ReplySuggestion[] = [];
+  private _events: DomainEvent[] = [];
+
+  private constructor(
+    readonly id: string,
+    readonly channel: Channel,
+    readonly customer: Customer,
+    readonly openedAt: Date,
+  ) {}
+
+  static open(props: { id: string; channel: Channel; customer: Customer; openedAt: Date }) {
+    if (!props.customer.externalId) throw new DomainError("Customer externalId is required");
+    return new Conversation(props.id, props.channel, props.customer, props.openedAt);
+  }
+
+  get messages(): readonly Message[] {
+    return this._messages;
+  }
+  get status() {
+    return this._status;
+  }
+  get unreadCount() {
+    return this._unread;
+  }
+  get classification() {
+    return this._classification;
+  }
+  get suggestions(): readonly ReplySuggestion[] {
+    return this._suggestions;
+  }
+  get lastMessageAt(): Date {
+    return this._messages.at(-1)?.sentAt ?? this.openedAt;
+  }
+
+  latestCustomerMessage(): Message | undefined {
+    for (let i = this._messages.length - 1; i >= 0; i--) {
+      const m = this._messages[i];
+      if (m && m.direction === "inbound") return m;
+    }
+    return undefined;
+  }
+
+  hasMessage(id: string) {
+    return this._messages.some((m) => m.id === id);
+  }
+
+  receiveCustomerMessage(msg: NewMessage): void {
+    const text = msg.text.trim();
+    if (!text) throw new DomainError("Message text must not be empty");
+    if (this.hasMessage(msg.id)) return; // idempotent: webhooks may be delivered twice
+    this._messages.push({ id: msg.id, direction: "inbound", text, sentAt: msg.sentAt });
+    this._unread += 1;
+    if (this._status !== "open") this._status = "open";
+    this._suggestions = [];
+    this._events.push({
+      type: "MessageReceived",
+      conversationId: this.id,
+      messageId: msg.id,
+      occurredAt: msg.sentAt,
+    });
+  }
+
+  classify(classification: Classification): void {
+    this._classification = classification;
+    this._events.push({
+      type: "ConversationClassified",
+      conversationId: this.id,
+      classification: classification.toJSON(),
+      occurredAt: new Date(),
+    });
+  }
+
+  attachSuggestions(suggestions: ReplySuggestion[]): void {
+    this._suggestions = [...suggestions];
+  }
+
+  markRead(): void {
+    this._unread = 0;
+  }
+
+  reply(msg: NewMessage): void {
+    if (this._status === "archived") throw new DomainError("Cannot reply to an archived conversation");
+    const text = msg.text.trim();
+    if (!text) throw new DomainError("Reply text must not be empty");
+    this._messages.push({ id: msg.id, direction: "outbound", text, sentAt: msg.sentAt });
+    this._status = "replied";
+    this._unread = 0;
+    this._suggestions = [];
+    this._events.push({
+      type: "ReplySent",
+      conversationId: this.id,
+      messageId: msg.id,
+      occurredAt: msg.sentAt,
+    });
+  }
+
+  archive(): void {
+    this._status = "archived";
+    this._events.push({ type: "ConversationArchived", conversationId: this.id, occurredAt: new Date() });
+  }
+
+  pullEvents(): DomainEvent[] {
+    const events = this._events;
+    this._events = [];
+    return events;
+  }
+
+  toSnapshot(): ConversationSnapshot {
+    return {
+      id: this.id,
+      channel: this.channel,
+      customer: { ...this.customer },
+      status: this._status,
+      openedAt: this.openedAt.toISOString(),
+      unreadCount: this._unread,
+      messages: this._messages.map((m) => ({ ...m, sentAt: m.sentAt.toISOString() })),
+      classification: this._classification?.toJSON() ?? null,
+      suggestions: this._suggestions.map((s) => s.toJSON()),
+    };
+  }
+
+  static fromSnapshot(s: ConversationSnapshot): Conversation {
+    const c = new Conversation(s.id, s.channel, s.customer, new Date(s.openedAt));
+    c._status = s.status;
+    c._unread = s.unreadCount;
+    c._messages = s.messages.map((m) => ({ ...m, sentAt: new Date(m.sentAt) }));
+    c._classification = s.classification ? Classification.create(s.classification) : null;
+    c._suggestions = s.suggestions.map((x) => ReplySuggestion.create(x));
+    return c;
+  }
+}
