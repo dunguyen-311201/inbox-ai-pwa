@@ -1,13 +1,7 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.9/schema.json",
   "files": {
-    "includes": [
-      "**",
-      "!**/dist",
-      "!**/node_modules",
-      "!**/coverage",
-      "!**/*.md"
-    ]
+    "includes": ["**", "!**/dist", "!**/node_modules", "!**/coverage", "!**/*.md"]
   },
   "formatter": {
     "indentStyle": "space",
@@ -27,11 +21,7 @@
   },
   "overrides": [
     {
-      "includes": [
-        "**/test/**",
-        "**/*.test.ts",
-        "**/*.test.tsx"
-      ],
+      "includes": ["**/test/**", "**/*.test.ts", "**/*.test.tsx"],
       "linter": {
         "rules": {
           "style": {
