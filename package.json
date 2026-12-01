@@ -11,9 +11,13 @@
     "dev": "npm run dev -w @inbox/web",
     "dev:api": "npm run dev -w @inbox/api",
     "build": "npm run build -w @inbox/web",
+    "build:vercel": "node scripts/build-vercel.mjs",
+    "build:api": "esbuild apps/api/src/server.ts --bundle --platform=node --target=node22 --format=esm --outfile=apps/api/dist/server.mjs --banner:js=\"import { createRequire } from 'module'; const require = createRequire(import.meta.url);\"",
+    "start:api": "node apps/api/dist/server.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
+    "test:e2e": "playwright test",
     "typecheck": "tsc -b",
     "lint": "biome check .",
     "format": "biome check --write .",
@@ -24,6 +28,7 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.6.9",
+    "@playwright/test": "^1.63.0",
     "@types/node": "^26.6.11",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

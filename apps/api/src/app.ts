@@ -1,0 +1,199 @@
+import {
+  InMemoryConversationRepository,
+  parseMessengerWebhook,
+  parseTikTokWebhook,
+  parseZaloWebhook,
+  RandomIds,
+  SystemClock,
+} from "@inbox/adapters";
+import {
+  CATEGORIES,
+  CHANNELS,
+  type ChannelGateway,
+  Classification,
+  type Conversation,
+  type ConversationRepository,
+  GenerateReplySuggestions,
+  type IncomingMessage,
+  ListInbox,
+  type MessageClassifier,
+  NotFoundError,
+  PRIORITIES,
+  ReceiveIncomingMessage,
+  type ReplySuggester,
+  SENTIMENTS,
+  SendReply,
+} from "@inbox/core";
+import { Hono } from "hono";
+import { cors } from "hono/cors";
+import { z } from "zod";
+import { createRateLimiter } from "./rate-limit";
+
+export interface AppDeps {
+  classifier: MessageClassifier;
+  suggester: ReplySuggester;
+  gateway: ChannelGateway;
+  repo?: ConversationRepository;
+  aiEnabled: boolean;
+  model: string;
+  messengerVerifyToken?: string;
+  corsOrigins?: string[];
+  rateLimitPerMinute?: number;
+  businessContext?: string;
+}
+
+const MessageDto = z.object({
+  id: z.string(),
+  direction: z.enum(["inbound", "outbound"]),
+  text: z.string().max(4000),
+  sentAt: z.string(),
+});
+
+const ClassifyBody = z.object({
+  text: z.string().trim().min(1).max(4000),
+  channel: z.enum(CHANNELS),
+  history: z.array(MessageDto).max(50).optional(),
+});
+
+const SuggestBody = z.object({
+  channel: z.enum(CHANNELS),
+  customer: z.object({ externalId: z.string(), displayName: z.string().max(200) }),
+  history: z.array(MessageDto).min(1).max(50),
+  classification: z
+    .object({
+      category: z.enum(CATEGORIES),
+      priority: z.enum(PRIORITIES),
+      sentiment: z.enum(SENTIMENTS),
+      confidence: z.number(),
+      source: z.enum(["ai", "rules"]),
+      reason: z.string().optional(),
+    })
+    .nullable(),
+  businessContext: z.string().max(4000).optional(),
+});
+
+const toMessages = (h: z.infer<typeof MessageDto>[]) =>
+  h.map((m) => ({ ...m, sentAt: new Date(m.sentAt) }));
+
+const view = (c: Conversation) => ({
+  ...c.toSnapshot(),
+  urgent: c.classification?.isUrgent() ?? false,
+});
+
+/** HTTP driving adapter (Hono). Pure factory → easy to test with app.request(). */
+export function createApp(deps: AppDeps) {
+  const repo = deps.repo ?? new InMemoryConversationRepository();
+  const clock = new SystemClock();
+  const ids = new RandomIds();
+  const receive = new ReceiveIncomingMessage(repo, deps.classifier, clock, ids);
+  const limiter = createRateLimiter(deps.rateLimitPerMinute ?? 30);
+
+  const app = new Hono().basePath("/api");
+
+  app.use(
+    "*",
+    cors({
+      origin: (origin) =>
+        !deps.corsOrigins?.length || deps.corsOrigins.includes(origin) ? origin : null,
+    }),
+  );
+
+  app.onError((err, c) => {
+    if (err instanceof NotFoundError) return c.json({ error: err.message }, 404);
+    console.error(err);
+    return c.json({ error: "internal_error" }, 500);
+  });
+
+  const aiGuard = async (
+    c: Parameters<Parameters<typeof app.use>[1]>[0],
+    next: () => Promise<void>,
+  ) => {
+    const key = c.req.header("x-forwarded-for")?.split(",")[0]?.trim() || "anon";
+    if (!limiter(key)) return c.json({ error: "rate_limited" }, 429);
+    await next();
+  };
+  app.use("/classify", aiGuard);
+  app.use("/suggest", aiGuard);
+
+  app.get("/health", (c) => c.json({ ok: true, ai: deps.aiEnabled, model: deps.model }));
+
+  app.post("/classify", async (c) => {
+    const parsed = ClassifyBody.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+    const { text, channel, history } = parsed.data;
+    const result = await deps.classifier.classify({
+      text,
+      channel,
+      ...(history ? { history: toMessages(history) } : {}),
+    });
+    return c.json(result.toJSON());
+  });
+
+  app.post("/suggest", async (c) => {
+    const parsed = SuggestBody.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+    const b = parsed.data;
+    const context = b.businessContext ?? deps.businessContext;
+    const suggestions = await deps.suggester.suggest({
+      channel: b.channel,
+      customer: b.customer,
+      history: toMessages(b.history),
+      classification: b.classification ? Classification.create(b.classification) : null,
+      ...(context ? { businessContext: context } : {}),
+    });
+    return c.json({ suggestions: suggestions.map((s) => s.toJSON()) });
+  });
+
+  // ---- Channel webhooks (inbound) ----
+  const ingest = async (messages: IncomingMessage[]) => {
+    for (const m of messages) await receive.execute(m);
+    return messages.length;
+  };
+
+  app.get("/webhooks/messenger", (c) => {
+    const mode = c.req.query("hub.mode");
+    const token = c.req.query("hub.verify_token");
+    if (mode === "subscribe" && deps.messengerVerifyToken && token === deps.messengerVerifyToken) {
+      return c.text(c.req.query("hub.challenge") ?? "");
+    }
+    return c.text("forbidden", 403);
+  });
+  app.post("/webhooks/messenger", async (c) =>
+    c.json({ received: await ingest(parseMessengerWebhook(await c.req.json())) }),
+  );
+  app.post("/webhooks/zalo", async (c) =>
+    c.json({ received: await ingest(parseZaloWebhook(await c.req.json())) }),
+  );
+  app.post("/webhooks/tiktok", async (c) =>
+    c.json({ received: await ingest(parseTikTokWebhook(await c.req.json())) }),
+  );
+
+  // ---- Server-side inbox (used when webhooks are connected) ----
+  app.get("/conversations", async (c) => {
+    const list = await new ListInbox(repo).execute({});
+    return c.json({ conversations: list.map(view) });
+  });
+  app.post("/conversations/:id/suggestions", async (c) => {
+    const s = await new GenerateReplySuggestions(
+      repo,
+      deps.suggester,
+      deps.businessContext,
+    ).execute({
+      conversationId: c.req.param("id"),
+    });
+    return c.json({ suggestions: s.map((x) => x.toJSON()) });
+  });
+  app.post("/conversations/:id/reply", async (c) => {
+    const body = z
+      .object({ text: z.string().trim().min(1).max(1000) })
+      .safeParse(await c.req.json());
+    if (!body.success) return c.json({ error: "invalid_body" }, 400);
+    const conv = await new SendReply(repo, deps.gateway, clock, ids).execute({
+      conversationId: c.req.param("id"),
+      text: body.data.text,
+    });
+    return c.json(view(conv));
+  });
+
+  return app;
+}

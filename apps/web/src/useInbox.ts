@@ -1,0 +1,137 @@
+import { randomIncoming } from "@inbox/adapters";
+import {
+  ArchiveConversation,
+  type Conversation,
+  type InboxFilter,
+  type InboxStats,
+} from "@inbox/core";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { type Container, createContainer, seedIfEmpty } from "./services/container";
+import type { Settings } from "./services/settings";
+
+export type View = "inbox" | "focus" | "pulse";
+
+export function useInbox(settings: Settings) {
+  const container: Container = useMemo(() => createContainer(settings), [settings]);
+  const [filter, setFilter] = useState<InboxFilter>({});
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [queue, setQueue] = useState<Conversation[]>([]);
+  const [queueIndex, setQueueIndex] = useState(0);
+  const [stats, setStats] = useState<InboxStats | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Conversation | null>(null);
+  const [view, setView] = useState<View>("inbox");
+  const [busy, setBusy] = useState<"suggest" | "send" | "simulate" | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => container.onAiError(setToast), [container]);
+
+  const refresh = useCallback(async () => {
+    const [list, open, s] = await Promise.all([
+      container.list.execute(filter),
+      container.list.execute({ status: "open" }),
+      container.stats.execute(),
+    ]);
+    setConversations(list);
+    setStats(s);
+    // Keep the focus queue stable while the user swipes; only add new arrivals at the end.
+    setQueue((prev) => {
+      const fresh = open.filter((c) => c.classification?.category !== "spam");
+      if (prev.length === 0) return fresh;
+      const byId = new Map(fresh.map((c) => [c.id, c]));
+      const kept = prev.map((c) => byId.get(c.id) ?? c);
+      const added = fresh.filter((c) => !prev.some((p) => p.id === c.id));
+      return [...kept, ...added];
+    });
+    setSelected(selectedId ? await container.repo.findById(selectedId) : null);
+  }, [container, filter, selectedId]);
+
+  useEffect(() => {
+    seedIfEmpty(container).then(refresh);
+  }, [container, refresh]);
+
+  const open = useCallback(
+    async (id: string | null) => {
+      setSelectedId(id);
+      if (id) {
+        const c = await container.repo.findById(id);
+        if (c && c.unreadCount > 0) {
+          c.markRead();
+          await container.repo.save(c);
+        }
+      }
+    },
+    [container],
+  );
+
+  const run = useCallback(
+    async (kind: NonNullable<typeof busy>, fn: () => Promise<unknown>) => {
+      setBusy(kind);
+      try {
+        await fn();
+      } catch (e) {
+        setToast((e as Error).message);
+      } finally {
+        setBusy(null);
+        await refresh();
+      }
+    },
+    [refresh],
+  );
+
+  const startFocus = () => {
+    setQueue([]);
+    setQueueIndex(0);
+    setView("focus");
+    setSelectedId(null);
+    void refresh();
+  };
+
+  return {
+    aiLabel: container.aiLabel,
+    conversations,
+    queue,
+    queueIndex,
+    setQueueIndex,
+    stats,
+    filter,
+    setFilter,
+    selected,
+    open,
+    view,
+    setView,
+    startFocus,
+    busy,
+    toast,
+    clearToast: () => setToast(null),
+    suggest: (id: string) =>
+      run("suggest", () => container.suggest.execute({ conversationId: id })),
+    send: (id: string, text: string) =>
+      run("send", () => container.reply.execute({ conversationId: id, text })),
+    sendAndNext: (id: string, text: string) =>
+      run("send", async () => {
+        await container.reply.execute({ conversationId: id, text });
+        setToast("Đã gửi ✓");
+        setQueueIndex((i) => i + 1);
+      }),
+    archive: (id: string) =>
+      run("send", async () => {
+        await new ArchiveConversation(container.repo).execute({ conversationId: id });
+        setQueue((q) => q.filter((c) => c.id !== id));
+      }),
+    simulate: () =>
+      run("simulate", async () => {
+        const r = await container.receive.execute(randomIncoming());
+        setToast(
+          `Tin mới từ ${r.conversation.customer.displayName} → ${r.conversation.classification?.category ?? "chưa phân loại"}`,
+        );
+      }),
+    resetDemo: async () => {
+      container.repo.clear();
+      setSelectedId(null);
+      setQueue([]);
+      await seedIfEmpty(container);
+      await refresh();
+    },
+  };
+}

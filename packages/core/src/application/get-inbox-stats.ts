@@ -18,7 +18,10 @@ export class GetInboxStats {
   async execute(): Promise<InboxStats> {
     const all = (await this.repo.list()).filter((c) => c.status !== "archived");
     const byChannel = Object.fromEntries(CHANNELS.map((c) => [c, 0])) as Record<Channel, number>;
-    const byCategory = Object.fromEntries(CATEGORIES.map((c) => [c, 0])) as Record<Category, number>;
+    const byCategory = Object.fromEntries(CATEGORIES.map((c) => [c, 0])) as Record<
+      Category,
+      number
+    >;
     let unread = 0;
     let urgent = 0;
     let replied = 0;

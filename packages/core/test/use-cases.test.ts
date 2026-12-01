@@ -122,7 +122,10 @@ describe("ListInbox & GetInboxStats", () => {
       }),
     );
     await new ReceiveIncomingMessage(repo, low, clock, ids).execute(
-      incoming({ customer: { externalId: "a", displayName: "A" }, sentAt: new Date("2026-12-01T08:00:00Z") }),
+      incoming({
+        customer: { externalId: "a", displayName: "A" },
+        sentAt: new Date("2026-12-01T08:00:00Z"),
+      }),
     );
     await new ReceiveIncomingMessage(repo, high, clock, ids).execute(
       incoming({
@@ -155,5 +158,16 @@ describe("ListInbox & GetInboxStats", () => {
     expect(stats.byCategory.spam).toBe(1);
     expect(stats.urgent).toBe(1);
     expect(stats.unread).toBe(2);
+  });
+});
+
+describe("ArchiveConversation", () => {
+  it("archives and hides it from the default inbox", async () => {
+    const { ArchiveConversation } = await import("../src/application/archive-conversation");
+    await new ReceiveIncomingMessage(repo, new StubClassifier(), clock, ids).execute(incoming());
+    const [conv] = await repo.list();
+    await new ArchiveConversation(repo).execute({ conversationId: conv!.id });
+    expect(await new ListInbox(repo).execute({})).toHaveLength(0);
+    expect(await new ListInbox(repo).execute({ status: "archived" })).toHaveLength(1);
   });
 });
