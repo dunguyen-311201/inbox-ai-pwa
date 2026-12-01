@@ -19,11 +19,12 @@ export function Filters({ filter, stats, onChange }: Props) {
       <input
         type="search"
         className="search"
+        aria-label="Tìm kiếm"
         placeholder="Tìm theo tên hoặc nội dung…"
         value={filter.search ?? ""}
         onChange={(e) => onChange({ ...filter, search: e.target.value })}
       />
-      <div className="chips" role="tablist" aria-label="Kênh">
+      <div className="chips" role="tablist" aria-label="Thư mục kênh">
         <button
           type="button"
           role="tab"
@@ -39,25 +40,28 @@ export function Filters({ filter, stats, onChange }: Props) {
             role="tab"
             key={ch}
             aria-selected={filter.channel === ch}
-            className={`chip chip-${ch} ${filter.channel === ch ? "on" : ""}`}
+            className={`chip ch-${ch} ${filter.channel === ch ? "on" : ""}`}
             onClick={() => onChange({ ...filter, channel: filter.channel === ch ? undefined : ch })}
           >
+            <span className="ch-dot" />
             {CHANNEL_LABELS[ch]} <small>{stats?.byChannel[ch] ?? 0}</small>
           </button>
         ))}
       </div>
-      <div className="chips small" aria-label="Phân loại">
+      <fieldset className="chips small" aria-label="Phân loại">
         <button
           type="button"
-          className={`chip ${filter.urgentOnly ? "on urgent" : ""}`}
+          aria-pressed={Boolean(filter.urgentOnly)}
+          className={`chip ${filter.urgentOnly ? "on hot" : ""}`}
           onClick={() => onChange({ ...filter, urgentOnly: !filter.urgentOnly })}
         >
-          🔥 Gấp
+          Gấp
         </button>
         {CATEGORIES.filter((c) => (stats?.byCategory[c] ?? 0) > 0).map((cat) => (
           <button
             type="button"
             key={cat}
+            aria-pressed={filter.category === cat}
             className={`chip ${filter.category === cat ? "on" : ""}`}
             onClick={() =>
               onChange({ ...filter, category: filter.category === cat ? undefined : cat })
@@ -66,7 +70,7 @@ export function Filters({ filter, stats, onChange }: Props) {
             {CATEGORY_LABELS[cat]} <small>{stats?.byCategory[cat]}</small>
           </button>
         ))}
-      </div>
+      </fieldset>
     </div>
   );
 }

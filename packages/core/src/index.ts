@@ -1,3 +1,4 @@
+export * from "./application/archive-conversation";
 export * from "./application/generate-reply-suggestions";
 export * from "./application/get-inbox-stats";
 export * from "./application/list-inbox";

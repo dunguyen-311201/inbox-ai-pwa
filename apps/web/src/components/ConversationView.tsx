@@ -1,7 +1,8 @@
 import { type Conversation, TONE_LABELS } from "@inbox/core";
 import { useEffect, useRef, useState } from "react";
 import { timeAgo } from "../format";
-import { CategoryBadge, ChannelBadge, PriorityBadge, SentimentLabel } from "./Badges";
+import { Avatar, CategoryBadge, ChannelBadge, PriorityBadge, SentimentLabel } from "./Badges";
+import { Icon } from "./Icons";
 
 interface Props {
   conversation: Conversation;
@@ -11,15 +12,40 @@ interface Props {
   onSend: (text: string) => void;
 }
 
+export function AiCard({ conversation: c }: { conversation: Conversation }) {
+  const cls = c.classification;
+  if (!cls) return null;
+  return (
+    <div className={`ai-card ${cls.isUrgent() ? "urgent" : ""}`}>
+      <div className="ai-card-row">
+        {cls.isUrgent() && <span className="tag hot">GẤP</span>}
+        <CategoryBadge category={cls.category} />
+        <PriorityBadge priority={cls.priority} />
+        <SentimentLabel sentiment={cls.sentiment} />
+        <span className="conf">{Math.round(cls.confidence * 100)}%</span>
+      </div>
+      <div className="ai-card-meta">
+        {cls.source === "ai" ? (
+          <>
+            <Icon.Sparkle size={12} /> Claude
+          </>
+        ) : (
+          "Luật từ khoá"
+        )}
+        {cls.reason ? ` · ${cls.reason}` : ""}
+      </div>
+    </div>
+  );
+}
+
 export function ConversationView({ conversation: c, busy, onBack, onSuggest, onSend }: Props) {
   const [draft, setDraft] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
-  const cls = c.classification;
+  const messageCount = c.messages.length;
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll when message count changes
   useEffect(() => {
-    endRef.current?.scrollIntoView?.({ block: "end" });
-  }, [c.messages.length]);
+    if (messageCount) endRef.current?.scrollIntoView?.({ block: "end" });
+  }, [messageCount]);
 
   const send = () => {
     if (!draft.trim()) return;
@@ -31,27 +57,16 @@ export function ConversationView({ conversation: c, busy, onBack, onSuggest, onS
     <section className="detail" aria-label={`Hội thoại với ${c.customer.displayName}`}>
       <header className="detail-head">
         <button type="button" className="icon-btn back" onClick={onBack} aria-label="Quay lại">
-          ←
+          <Icon.Back />
         </button>
-        <div>
+        <Avatar name={c.customer.displayName} channel={c.channel} />
+        <div className="detail-title">
           <h2>{c.customer.displayName}</h2>
           <ChannelBadge channel={c.channel} />
         </div>
       </header>
 
-      {cls && (
-        <div className={`ai-card ${cls.isUrgent() ? "urgent" : ""}`}>
-          <div className="ai-card-row">
-            <CategoryBadge category={cls.category} />
-            <PriorityBadge priority={cls.priority} />
-            <SentimentLabel sentiment={cls.sentiment} />
-          </div>
-          <div className="ai-card-meta">
-            {cls.source === "ai" ? "✨ Claude" : "⚙️ Luật"} · độ tin cậy{" "}
-            {Math.round(cls.confidence * 100)}%{cls.reason ? ` · ${cls.reason}` : ""}
-          </div>
-        </div>
-      )}
+      <AiCard conversation={c} />
 
       <div className="messages">
         {c.messages.map((m) => (
@@ -64,39 +79,45 @@ export function ConversationView({ conversation: c, busy, onBack, onSuggest, onS
       </div>
 
       <div className="composer-area">
-        {c.suggestions.length > 0 ? (
-          <div className="suggestions" aria-label="Gợi ý trả lời">
+        <div className="sugg-head">
+          <span className="ai-label">
+            <Icon.Sparkle size={14} /> Claude gợi ý
+          </span>
+          <button
+            type="button"
+            className="suggest-btn"
+            onClick={onSuggest}
+            disabled={busy === "suggest" || c.status === "archived"}
+          >
+            {busy === "suggest"
+              ? "Đang soạn…"
+              : c.suggestions.length
+                ? "Viết lại"
+                : "Gợi ý trả lời"}
+          </button>
+        </div>
+        {c.suggestions.length > 0 && (
+          <section className="suggestions" aria-label="Gợi ý trả lời">
             {c.suggestions.map((s) => (
               <button
                 type="button"
                 key={s.tone + s.text}
-                className="suggestion"
+                className={`suggestion ${draft === s.text ? "on" : ""}`}
                 onClick={() => setDraft(s.text)}
               >
                 <span className="tone">{TONE_LABELS[s.tone]}</span>
                 {s.text}
               </button>
             ))}
-          </div>
-        ) : null}
-        <button
-          type="button"
-          className="suggest-btn"
-          onClick={onSuggest}
-          disabled={busy === "suggest" || c.status === "archived"}
-        >
-          {busy === "suggest"
-            ? "Claude đang soạn…"
-            : c.suggestions.length
-              ? "↻ Gợi ý khác"
-              : "✨ Gợi ý trả lời"}
-        </button>
+          </section>
+        )}
         <div className="composer">
           <textarea
+            aria-label="Câu trả lời"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
-            placeholder="Chọn gợi ý hoặc tự nhập câu trả lời…"
-            rows={2}
+            placeholder="Chọn gợi ý hoặc tự nhập…"
+            rows={1}
             maxLength={1000}
             onKeyDown={(e) => {
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) send();
@@ -105,10 +126,11 @@ export function ConversationView({ conversation: c, busy, onBack, onSuggest, onS
           <button
             type="button"
             className="send"
+            aria-label="Gửi"
             onClick={send}
             disabled={!draft.trim() || busy === "send"}
           >
-            Gửi
+            <Icon.Send />
           </button>
         </div>
       </div>

@@ -31,15 +31,9 @@ const MODES: { id: AiMode; title: string; desc: string }[] = [
 export function SettingsSheet({ settings, serverAi, onSave, onReset, onClose }: Props) {
   const [s, setS] = useState(settings);
   return (
-    <div className="sheet-backdrop" onClick={onClose} role="presentation">
-      <div
-        className="sheet"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Cài đặt"
-        onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => e.key === "Escape" && onClose()}
-      >
+    <div className="sheet-backdrop">
+      <button type="button" className="sheet-dismiss" aria-label="Đóng cài đặt" onClick={onClose} />
+      <dialog open className="sheet" aria-label="Cài đặt">
         <h2>Cài đặt AI</h2>
         <fieldset>
           {MODES.map((m) => (
@@ -117,7 +111,7 @@ export function SettingsSheet({ settings, serverAi, onSave, onReset, onClose }: 
             Lưu
           </button>
         </div>
-      </div>
+      </dialog>
     </div>
   );
 }

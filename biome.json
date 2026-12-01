@@ -19,7 +19,14 @@
   },
   "linter": {
     "enabled": true,
-    "rules": {}
+    "rules": {
+      "a11y": {
+        "noSvgWithoutTitle": "off"
+      },
+      "style": {
+        "noDescendingSpecificity": "off"
+      }
+    }
   },
   "assist": {
     "actions": {

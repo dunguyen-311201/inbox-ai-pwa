@@ -160,3 +160,14 @@ describe("ListInbox & GetInboxStats", () => {
     expect(stats.unread).toBe(2);
   });
 });
+
+describe("ArchiveConversation", () => {
+  it("archives and hides it from the default inbox", async () => {
+    const { ArchiveConversation } = await import("../src/application/archive-conversation");
+    await new ReceiveIncomingMessage(repo, new StubClassifier(), clock, ids).execute(incoming());
+    const [conv] = await repo.list();
+    await new ArchiveConversation(repo).execute({ conversationId: conv!.id });
+    expect(await new ListInbox(repo).execute({})).toHaveLength(0);
+    expect(await new ListInbox(repo).execute({ status: "archived" })).toHaveLength(1);
+  });
+});
