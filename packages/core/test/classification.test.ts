@@ -18,7 +18,12 @@ describe("Classification", () => {
   });
 
   it("rejects confidence outside [0,1]", () => {
-    const base = { category: "other", priority: "low", sentiment: "neutral", source: "rules" } as const;
+    const base = {
+      category: "other",
+      priority: "low",
+      sentiment: "neutral",
+      source: "rules",
+    } as const;
     expect(() => Classification.create({ ...base, confidence: 1.2 })).toThrow(DomainError);
     expect(() => Classification.create({ ...base, confidence: -0.1 })).toThrow(DomainError);
   });

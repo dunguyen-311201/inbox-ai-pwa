@@ -122,7 +122,10 @@ describe("ListInbox & GetInboxStats", () => {
       }),
     );
     await new ReceiveIncomingMessage(repo, low, clock, ids).execute(
-      incoming({ customer: { externalId: "a", displayName: "A" }, sentAt: new Date("2026-12-01T08:00:00Z") }),
+      incoming({
+        customer: { externalId: "a", displayName: "A" },
+        sentAt: new Date("2026-12-01T08:00:00Z"),
+      }),
     );
     await new ReceiveIncomingMessage(repo, high, clock, ids).execute(
       incoming({

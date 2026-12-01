@@ -46,13 +46,15 @@ export class SeqIds implements IdGenerator {
 
 export class StubClassifier implements MessageClassifier {
   calls: string[] = [];
-  constructor(private readonly result = Classification.create({
-    category: "order",
-    priority: "high",
-    sentiment: "positive",
-    confidence: 0.9,
-    source: "ai",
-  })) {}
+  constructor(
+    private readonly result = Classification.create({
+      category: "order",
+      priority: "high",
+      sentiment: "positive",
+      confidence: 0.9,
+      source: "ai",
+    }),
+  ) {}
   async classify(input: { text: string }) {
     this.calls.push(input.text);
     return this.result;

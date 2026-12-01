@@ -121,7 +121,8 @@ export class Conversation {
   }
 
   reply(msg: NewMessage): void {
-    if (this._status === "archived") throw new DomainError("Cannot reply to an archived conversation");
+    if (this._status === "archived")
+      throw new DomainError("Cannot reply to an archived conversation");
     const text = msg.text.trim();
     if (!text) throw new DomainError("Reply text must not be empty");
     this._messages.push({ id: msg.id, direction: "outbound", text, sentAt: msg.sentAt });
@@ -138,7 +139,11 @@ export class Conversation {
 
   archive(): void {
     this._status = "archived";
-    this._events.push({ type: "ConversationArchived", conversationId: this.id, occurredAt: new Date() });
+    this._events.push({
+      type: "ConversationArchived",
+      conversationId: this.id,
+      occurredAt: new Date(),
+    });
   }
 
   pullEvents(): DomainEvent[] {
