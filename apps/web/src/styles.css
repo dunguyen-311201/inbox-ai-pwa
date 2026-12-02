@@ -70,6 +70,8 @@ p {
 .app {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  /* One viewport-high row: the list and the chat scroll inside themselves, not the page. */
+  grid-template-rows: minmax(0, 1fr);
   height: 100%;
 }
 .pane-list,
@@ -709,9 +711,18 @@ time {
   gap: 4px;
   flex-wrap: wrap;
 }
+.messages-wrap {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
 .messages {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 16px;
   display: flex;
   flex-direction: column;
@@ -1455,4 +1466,93 @@ fieldset.chips {
   background: var(--hot-soft);
   color: var(--hot-text);
   font-size: 14px;
+}
+
+/* New messages: slide in; bot replies appear after a short typing indicator. */
+.bubble.fresh {
+  animation: bubble-in 220ms ease-out both;
+}
+.bubble.outbound.fresh {
+  transform-origin: bottom right;
+}
+.bubble.inbound.fresh {
+  transform-origin: bottom left;
+}
+@keyframes bubble-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.typing {
+  align-self: flex-end;
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  padding: 12px 14px;
+  border-radius: 18px;
+  border-bottom-right-radius: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--ai);
+  animation: bubble-in 180ms ease-out both;
+}
+.typing .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ai);
+  opacity: 0.35;
+  animation: typing-dot 1s ease-in-out infinite;
+}
+.typing .dot:nth-child(2) {
+  animation-delay: 0.15s;
+}
+.typing .dot:nth-child(3) {
+  animation-delay: 0.3s;
+}
+@keyframes typing-dot {
+  0%,
+  60%,
+  100% {
+    opacity: 0.35;
+    transform: none;
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+.new-pill {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--ai);
+  color: #0b0b0b;
+  font-weight: 700;
+  font-size: 14px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 35%);
+  cursor: pointer;
+  animation: pill-in 180ms ease-out both;
+}
+@keyframes pill-in {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bubble.fresh,
+  .typing,
+  .typing .dot,
+  .new-pill {
+    animation: none;
+  }
 }

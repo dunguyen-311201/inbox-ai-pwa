@@ -1,8 +1,9 @@
 import { type Conversation, HANDOFF_LABELS, TONE_LABELS } from "@inbox/core";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { timeAgo } from "../format";
 import { Avatar, CategoryBadge, ChannelBadge, PriorityBadge, SentimentLabel } from "./Badges";
 import { Icon } from "./Icons";
+import { useChatFeed } from "./useChatFeed";
 
 interface Props {
   conversation: Conversation;
@@ -40,12 +41,7 @@ export function AiCard({ conversation: c }: { conversation: Conversation }) {
 
 export function ConversationView({ conversation: c, busy, onBack, onSuggest, onSend }: Props) {
   const [draft, setDraft] = useState("");
-  const endRef = useRef<HTMLDivElement>(null);
-  const messageCount = c.messages.length;
-
-  useEffect(() => {
-    if (messageCount) endRef.current?.scrollIntoView?.({ block: "end" });
-  }, [messageCount]);
+  const feed = useChatFeed(c.id, c.messages);
 
   const send = () => {
     if (!draft.trim()) return;
@@ -74,15 +70,36 @@ export function ConversationView({ conversation: c, busy, onBack, onSuggest, onS
         </p>
       )}
 
-      <div className="messages">
-        {c.messages.map((m) => (
-          <div key={m.id} className={`bubble ${m.direction} ${m.sentBy === "bot" ? "bot" : ""}`}>
-            {m.sentBy === "bot" && <span className="by-bot">Bot tự trả lời</span>}
-            <p>{m.text}</p>
-            <time>{timeAgo(m.sentAt)}</time>
-          </div>
-        ))}
-        <div ref={endRef} />
+      <div className="messages-wrap">
+        <div className="messages" ref={feed.listRef} onScroll={feed.onScroll}>
+          {feed.visible.map((m) => (
+            <div
+              key={m.id}
+              className={`bubble ${m.direction} ${m.sentBy === "bot" ? "bot" : ""} ${feed.isFresh(m.id) ? "fresh" : ""}`}
+            >
+              {m.sentBy === "bot" && <span className="by-bot">Bot tự trả lời</span>}
+              <p>{m.text}</p>
+              <time>{timeAgo(m.sentAt)}</time>
+            </div>
+          ))}
+          {feed.typing && (
+            <div className="typing" role="status" aria-label="Bot đang soạn tin">
+              <span className="dot" />
+              <span className="dot" />
+              <span className="dot" />
+            </div>
+          )}
+        </div>
+        {feed.unseen > 0 && (
+          <button
+            type="button"
+            className="new-pill"
+            onClick={feed.jumpToLatest}
+            aria-label={`${feed.unseen} tin mới, cuộn xuống`}
+          >
+            ↓ {feed.unseen} tin mới
+          </button>
+        )}
       </div>
 
       <div className="composer-area">

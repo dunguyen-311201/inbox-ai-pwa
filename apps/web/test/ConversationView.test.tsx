@@ -80,7 +80,9 @@ describe("ConversationView: new messages", () => {
   it("does not replay typing when switching to another conversation", () => {
     const { rerender } = render(view(conv(first)));
     rerender(
-      view(conv([{ id: "x1", direction: "outbound", text: "Tin cũ của bot", sentBy: "bot" }], "c2")),
+      view(
+        conv([{ id: "x1", direction: "outbound", text: "Tin cũ của bot", sentBy: "bot" }], "c2"),
+      ),
     );
     expect(screen.getByText("Tin cũ của bot")).toBeTruthy();
     expect(screen.queryByRole("status", { name: /đang soạn tin/i })).toBeNull();
