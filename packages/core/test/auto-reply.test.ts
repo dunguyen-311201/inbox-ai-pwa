@@ -1,0 +1,280 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { AutoReplyToCustomer } from "../src/application/auto-reply";
+import type {
+  AutoReplySettings,
+  AutoReplySettingsStore,
+  FaqMatcher,
+  FaqStore,
+  SafetyPolicy,
+} from "../src/application/ports";
+import type { Channel } from "../src/domain/channel";
+import { Conversation } from "../src/domain/conversation";
+import { FaqEntry, FaqKnowledgeBase } from "../src/domain/faq";
+import { FixedClock, InMemoryRepo, RecordingGateway, SeqIds } from "./fakes";
+
+const ENTRIES = [
+  FaqEntry.create({
+    id: "hours",
+    topic: "location",
+    question: "Phòng khám mở cửa mấy giờ?",
+    variants: [],
+    answer: "Dạ phòng khám mở cửa 9:00–20:00 ạ.",
+    quickLabel: "Giờ mở cửa",
+    followUps: ["address", "price"],
+  }),
+  FaqEntry.create({
+    id: "address",
+    topic: "location",
+    question: "Phòng khám ở đâu?",
+    variants: [],
+    answer: "Dạ phòng khám ở 1 Đường A ạ.",
+    quickLabel: "Địa chỉ",
+    followUps: [],
+  }),
+  FaqEntry.create({
+    id: "price",
+    topic: "pricing",
+    question: "Giá trị mụn bao nhiêu?",
+    variants: [],
+    answer: "Dạ liệu trình trị mụn từ [[GIÁ]] ạ.",
+    quickLabel: "Bảng giá",
+    followUps: [],
+  }),
+];
+
+class StaticFaqStore implements FaqStore {
+  async load() {
+    return { version: "v1", kb: FaqKnowledgeBase.create(ENTRIES) };
+  }
+  async replace() {
+    return { version: "v2" };
+  }
+}
+
+class StubMatcher implements FaqMatcher {
+  calls: string[] = [];
+  constructor(
+    public result: { entryId: string; confidence: number; source: string } | null,
+    private readonly fail = false,
+  ) {}
+  async match(input: { text: string }) {
+    this.calls.push(input.text);
+    if (this.fail) throw new Error("matcher down");
+    return this.result;
+  }
+}
+
+const safety: SafetyPolicy = {
+  assess: (text) =>
+    /sưng|đau/.test(text) ? { handoff: true, reason: "medical" } : { handoff: false },
+};
+
+class MemorySettings implements AutoReplySettingsStore {
+  constructor(public value: AutoReplySettings) {}
+  async get() {
+    return this.value;
+  }
+  async save(s: AutoReplySettings) {
+    this.value = s;
+  }
+}
+
+class QuickReplyGateway extends RecordingGateway {
+  quick: ({ title: string; payload: string }[] | undefined)[] = [];
+  fail = false;
+  override async send(input: {
+    channel: string;
+    recipientExternalId: string;
+    text: string;
+    quickReplies?: { title: string; payload: string }[];
+  }) {
+    if (this.fail) throw new Error("Messenger send failed: outside window");
+    this.quick.push(input.quickReplies);
+    return super.send(input);
+  }
+}
+
+let repo: InMemoryRepo;
+let clock: FixedClock;
+let gateway: QuickReplyGateway;
+let settings: MemorySettings;
+
+beforeEach(() => {
+  repo = new InMemoryRepo();
+  clock = new FixedClock(new Date("2026-12-01T09:00:00Z"));
+  gateway = new QuickReplyGateway();
+  settings = new MemorySettings({
+    enabled: true,
+    threshold: 0.7,
+    handoffMessage: "Dạ chuyên viên sẽ phản hồi bạn sớm ạ.",
+  });
+});
+
+async function seed(text: string, channel: Channel = "messenger", sentAt = clock.now()) {
+  const c = Conversation.open({
+    id: "conv-1",
+    channel,
+    customer: { externalId: "psid-1", displayName: "Lan" },
+    openedAt: sentAt,
+  });
+  c.receiveCustomerMessage({ id: `mid-${c.messages.length + 1}`, text, sentAt });
+  await repo.save(c);
+  return c;
+}
+
+const make = (matcher: FaqMatcher) =>
+  new AutoReplyToCustomer(
+    repo,
+    new StaticFaqStore(),
+    matcher,
+    safety,
+    settings,
+    gateway,
+    clock,
+    new SeqIds(),
+  );
+
+describe("AutoReplyToCustomer", () => {
+  it("does nothing while auto-reply is turned off", async () => {
+    settings.value = { ...settings.value, enabled: false };
+    await seed("mấy giờ mở cửa");
+    const out = await make(
+      new StubMatcher({ entryId: "hours", confidence: 1, source: "x" }),
+    ).execute({ conversationId: "conv-1" });
+    expect(out).toEqual({ action: "skipped", reason: "disabled" });
+    expect(gateway.sent).toHaveLength(0);
+  });
+
+  it("answers a confident FAQ match and offers follow-up questions as quick replies", async () => {
+    await seed("mấy giờ mở cửa vậy shop");
+    const out = await make(
+      new StubMatcher({ entryId: "hours", confidence: 0.9, source: "keyword" }),
+    ).execute({ conversationId: "conv-1" });
+
+    expect(out).toMatchObject({ action: "replied", faqId: "hours", source: "keyword" });
+    expect(gateway.sent[0]?.text).toContain("9:00–20:00");
+    expect(gateway.quick[0]).toEqual([
+      { title: "Địa chỉ", payload: "FAQ:address" },
+      { title: "Bảng giá", payload: "FAQ:price" },
+    ]);
+    const saved = await repo.findById("conv-1");
+    expect(saved?.messages.at(-1)).toMatchObject({ direction: "outbound", sentBy: "bot" });
+  });
+
+  it("answers a tapped quick reply directly, without running the matcher", async () => {
+    await seed("Địa chỉ");
+    const matcher = new StubMatcher(null);
+    const out = await make(matcher).execute({
+      conversationId: "conv-1",
+      quickReplyPayload: "FAQ:address",
+    });
+    expect(out).toMatchObject({ action: "replied", faqId: "address", source: "quick_reply" });
+    expect(matcher.calls).toHaveLength(0);
+    expect(gateway.quick[0]).toBeUndefined();
+  });
+
+  it("leaves low-confidence matches to a human, pre-filling the FAQ answer as a suggestion", async () => {
+    await seed("ở chỗ nào nhỉ");
+    const out = await make(
+      new StubMatcher({ entryId: "address", confidence: 0.5, source: "keyword" }),
+    ).execute({ conversationId: "conv-1" });
+    expect(out).toEqual({ action: "skipped", reason: "low_confidence", faqId: "address" });
+    expect(gateway.sent).toHaveLength(0);
+    const saved = await repo.findById("conv-1");
+    expect(saved?.suggestions[0]?.text).toContain("1 Đường A");
+  });
+
+  it("never auto-sends an answer that still has placeholders", async () => {
+    await seed("giá trị mụn bao nhiêu");
+    const out = await make(
+      new StubMatcher({ entryId: "price", confidence: 0.95, source: "keyword" }),
+    ).execute({ conversationId: "conv-1" });
+    expect(out).toEqual({ action: "skipped", reason: "needs_owner_input", faqId: "price" });
+    expect(gateway.sent).toHaveLength(0);
+  });
+
+  it("hands medical questions to a human and sends the holding message only once", async () => {
+    await seed("em bị sưng sau khi tiêm thì sao ạ");
+    const uc = make(new StubMatcher({ entryId: "hours", confidence: 1, source: "keyword" }));
+    expect(await uc.execute({ conversationId: "conv-1" })).toEqual({
+      action: "handoff",
+      reason: "medical",
+    });
+    expect(gateway.sent.map((s) => s.text)).toEqual(["Dạ chuyên viên sẽ phản hồi bạn sớm ạ."]);
+    const c = await repo.findById("conv-1");
+    expect(c?.handoff?.reason).toBe("medical");
+
+    c?.receiveCustomerMessage({ id: "mid-9", text: "vẫn còn đau", sentAt: clock.now() });
+    if (c) await repo.save(c);
+    await uc.execute({ conversationId: "conv-1" });
+    expect(gateway.sent).toHaveLength(1);
+  });
+
+  it("hands over when the customer asks the same thing again after the bot answered", async () => {
+    await seed("mấy giờ mở cửa");
+    const uc = make(new StubMatcher({ entryId: "hours", confidence: 0.9, source: "keyword" }));
+    await uc.execute({ conversationId: "conv-1" });
+    const c = await repo.findById("conv-1");
+    c?.receiveCustomerMessage({ id: "mid-2", text: "mở cửa lúc mấy giờ", sentAt: clock.now() });
+    if (c) await repo.save(c);
+    expect(await uc.execute({ conversationId: "conv-1" })).toEqual({
+      action: "handoff",
+      reason: "repeated_question",
+    });
+    expect((await repo.findById("conv-1"))?.handoff?.reason).toBe("repeated_question");
+  });
+
+  it("stays quiet while a human owns the conversation", async () => {
+    const c = await seed("mấy giờ mở cửa");
+    c.requestHuman("medical", clock.now());
+    await repo.save(c);
+    const out = await make(
+      new StubMatcher({ entryId: "hours", confidence: 1, source: "keyword" }),
+    ).execute({ conversationId: "conv-1" });
+    expect(out).toEqual({ action: "skipped", reason: "human_handling" });
+  });
+
+  it("respects the Messenger 24 hour window", async () => {
+    await seed("mấy giờ mở cửa", "messenger", new Date("2026-11-29T09:00:00Z"));
+    const out = await make(
+      new StubMatcher({ entryId: "hours", confidence: 1, source: "keyword" }),
+    ).execute({ conversationId: "conv-1" });
+    expect(out).toEqual({ action: "skipped", reason: "outside_window" });
+  });
+
+  it("lists follow-up questions as text on channels without quick replies", async () => {
+    await seed("mấy giờ mở cửa", "zalo");
+    await make(new StubMatcher({ entryId: "hours", confidence: 1, source: "keyword" })).execute({
+      conversationId: "conv-1",
+    });
+    expect(gateway.quick[0]).toBeUndefined();
+    expect(gateway.sent[0]?.text).toContain("• Phòng khám ở đâu?");
+  });
+
+  it("degrades to human review when the matcher or the channel fails", async () => {
+    await seed("mấy giờ mở cửa");
+    expect(await make(new StubMatcher(null, true)).execute({ conversationId: "conv-1" })).toEqual({
+      action: "skipped",
+      reason: "no_match",
+    });
+    gateway.fail = true;
+    const out = await make(
+      new StubMatcher({ entryId: "hours", confidence: 1, source: "keyword" }),
+    ).execute({ conversationId: "conv-1" });
+    expect(out).toMatchObject({ action: "skipped", reason: "send_failed" });
+  });
+});
+
+describe("Conversation handoff", () => {
+  it("clears the handoff when a human agent replies, but not when the bot does", async () => {
+    const c = await seed("đau quá");
+    c.requestHuman("medical", clock.now());
+    c.reply({ id: "b1", text: "Dạ chờ chút ạ", sentAt: clock.now() }, { by: "bot", faqId: "x" });
+    expect(c.botAnswered("x")).toBe(true);
+    expect(c.handoff).not.toBeNull();
+    c.reply({ id: "h1", text: "Chào chị, em là bác sĩ", sentAt: clock.now() });
+    expect(c.handoff).toBeNull();
+    const back = Conversation.fromSnapshot(c.toSnapshot());
+    expect(back.messages.find((m) => m.id === "b1")?.sentBy).toBe("bot");
+  });
+});

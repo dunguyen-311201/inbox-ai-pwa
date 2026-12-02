@@ -1,0 +1,186 @@
+import {
+  InMemoryAutoReplySettingsStore,
+  InMemoryFaqStore,
+  KeywordFaqMatcher,
+  MockChannelGateway,
+  RuleBasedClassifier,
+  TemplateReplySuggester,
+} from "@inbox/adapters";
+import { describe, expect, it } from "vitest";
+import { createApp } from "../src/app";
+
+const FAQ = [
+  {
+    id: "opening-hours",
+    topic: "location",
+    question: "Phòng khám mở cửa mấy giờ?",
+    variants: ["mấy giờ mở cửa", "giờ làm việc"],
+    answer: "Dạ phòng khám mở cửa 9:00–20:00 ạ.",
+    quickLabel: "Giờ mở cửa",
+    followUps: ["address"],
+  },
+  {
+    id: "address",
+    topic: "location",
+    question: "Phòng khám ở đâu?",
+    variants: ["địa chỉ", "ở đâu"],
+    answer: "Dạ phòng khám ở 1 Đường A ạ.",
+    quickLabel: "Địa chỉ",
+    followUps: [],
+  },
+];
+
+function setup(opts: { enabled?: boolean; adminToken?: string } = {}) {
+  const gateway = new MockChannelGateway();
+  const settings = new InMemoryAutoReplySettingsStore({
+    enabled: opts.enabled ?? true,
+    threshold: 0.7,
+    handoffMessage: "Dạ chuyên viên sẽ phản hồi ngay ạ.",
+  });
+  const app = createApp({
+    classifier: new RuleBasedClassifier(),
+    suggester: new TemplateReplySuggester(),
+    gateway,
+    aiEnabled: false,
+    model: "rule-based",
+    rateLimitPerMinute: 1000,
+    ...(opts.adminToken ? { adminToken: opts.adminToken } : {}),
+    chatbot: {
+      faq: new InMemoryFaqStore(FAQ),
+      matcher: new KeywordFaqMatcher(),
+      settings,
+    },
+  });
+  return { app, gateway, settings };
+}
+
+const json = (body: unknown, headers: Record<string, string> = {}) => ({
+  method: "POST",
+  headers: { "content-type": "application/json", ...headers },
+  body: JSON.stringify(body),
+});
+const put = (body: unknown, headers: Record<string, string> = {}) => ({
+  ...json(body, headers),
+  method: "PUT",
+});
+
+const messengerEvent = (text: string, mid = "m1", extra: Record<string, unknown> = {}) => ({
+  object: "page",
+  entry: [
+    {
+      messaging: [
+        { sender: { id: "PSID1" }, timestamp: Date.now(), message: { mid, text, ...extra } },
+      ],
+    },
+  ],
+});
+
+describe("Chatbot auto-reply through the Messenger webhook", () => {
+  it("answers FAQ questions and offers related questions as quick replies", async () => {
+    const { app, gateway } = setup();
+    const res = await app.request(
+      "/api/webhooks/messenger",
+      json(messengerEvent("mấy giờ mở cửa ạ")),
+    );
+    expect(res.status).toBe(200);
+    expect(gateway.sent[0]).toMatchObject({
+      channel: "messenger",
+      recipientExternalId: "PSID1",
+      text: "Dạ phòng khám mở cửa 9:00–20:00 ạ.",
+      quickReplies: [{ title: "Địa chỉ", payload: "FAQ:address" }],
+    });
+    const list = await (await app.request("/api/conversations")).json();
+    expect(list.conversations[0].messages.at(-1)).toMatchObject({ sentBy: "bot" });
+  });
+
+  it("answers a tapped quick reply", async () => {
+    const { app, gateway } = setup();
+    await app.request(
+      "/api/webhooks/messenger",
+      json(messengerEvent("Địa chỉ", "m2", { quick_reply: { payload: "FAQ:address" } })),
+    );
+    expect(gateway.sent[0]?.text).toContain("1 Đường A");
+  });
+
+  it("hands complaints to a human and flags the conversation", async () => {
+    const { app, gateway } = setup();
+    await app.request(
+      "/api/webhooks/messenger",
+      json(messengerEvent("làm xong bị sưng đỏ rát quá")),
+    );
+    expect(gateway.sent.map((s) => s.text)).toEqual(["Dạ chuyên viên sẽ phản hồi ngay ạ."]);
+    const list = await (await app.request("/api/conversations")).json();
+    expect(list.conversations[0].handoff.reason).toBe("complication");
+  });
+
+  it("does not send anything while auto-reply is off", async () => {
+    const { app, gateway } = setup({ enabled: false });
+    await app.request("/api/webhooks/messenger", json(messengerEvent("mấy giờ mở cửa ạ")));
+    expect(gateway.sent).toHaveLength(0);
+  });
+});
+
+describe("FAQ admin API", () => {
+  it("lists the FAQ with its version", async () => {
+    const { app } = setup();
+    const body = await (await app.request("/api/faq")).json();
+    expect(body.entries.map((e: { id: string }) => e.id)).toEqual(["opening-hours", "address"]);
+    expect(body.version).toBeTruthy();
+  });
+
+  it("replaces the FAQ (new version) and rejects invalid entries", async () => {
+    const { app } = setup({ adminToken: "s3cret" });
+    const auth = { "x-admin-token": "s3cret" };
+    expect((await app.request("/api/faq", put({ entries: FAQ }))).status).toBe(401);
+    const before = (await (await app.request("/api/faq")).json()).version;
+    const ok = await app.request("/api/faq", put({ entries: FAQ.slice(1) }, auth));
+    expect(ok.status).toBe(200);
+    expect((await ok.json()).version).not.toBe(before);
+    const bad = await app.request(
+      "/api/faq",
+      put({ entries: [{ ...FAQ[0], followUps: ["missing"] }] }, auth),
+    );
+    expect(bad.status).toBe(400);
+  });
+
+  it("tries a question against the FAQ without sending anything", async () => {
+    const { app } = setup();
+    const r = await (
+      await app.request("/api/faq/match", json({ text: "phòng khám ở đâu" }))
+    ).json();
+    expect(r.match).toMatchObject({ entryId: "address", question: "Phòng khám ở đâu?" });
+    const h = await (
+      await app.request("/api/faq/match", json({ text: "đang mang thai làm được không" }))
+    ).json();
+    expect(h.handoff).toEqual({ handoff: true, reason: "medical" });
+  });
+
+  it("reads and updates the auto-reply settings", async () => {
+    const { app, settings } = setup({ enabled: false, adminToken: "s3cret" });
+    expect((await (await app.request("/api/chatbot/settings")).json()).enabled).toBe(false);
+    const res = await app.request(
+      "/api/chatbot/settings",
+      put(
+        { enabled: true, threshold: 0.8, handoffMessage: "Chờ chút ạ" },
+        { "x-admin-token": "s3cret" },
+      ),
+    );
+    expect(res.status).toBe(200);
+    expect((await settings.get()).threshold).toBe(0.8);
+    expect(
+      (
+        await app.request(
+          "/api/chatbot/settings",
+          put({ enabled: true, threshold: 3 }, { "x-admin-token": "s3cret" }),
+        )
+      ).status,
+    ).toBe(400);
+  });
+
+  it("reports how much the bot handled on its own", async () => {
+    const { app } = setup();
+    await app.request("/api/webhooks/messenger", json(messengerEvent("mấy giờ mở cửa ạ")));
+    const stats = await (await app.request("/api/chatbot/stats")).json();
+    expect(stats).toMatchObject({ conversations: 1, botReplies: 1, handoffs: 0 });
+  });
+});
