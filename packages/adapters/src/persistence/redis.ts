@@ -101,3 +101,34 @@ export class RedisOAuthStateStore implements OAuthStateStore {
     return this.redis.cmd<string | null>("GETDEL", `zalo:oauth:${state}`);
   }
 }
+
+/** Monotonic "something changed" counter so clients can poll cheaply (one GET) for new messages. */
+export interface InboxVersion {
+  get(): Promise<string>;
+  bump(): Promise<void>;
+}
+
+export class RedisInboxVersion implements InboxVersion {
+  constructor(
+    private readonly redis: RedisLike,
+    private readonly key = "inbox:version",
+  ) {}
+  async get() {
+    return String((await this.redis.cmd<string | number | null>("GET", this.key)) ?? 0);
+  }
+  async bump() {
+    await this.redis.cmd("INCR", this.key);
+  }
+}
+
+export class InMemoryInboxVersion implements InboxVersion {
+  private n = 0;
+  // Random base: a cold-started function never repeats a version a client already saw.
+  private readonly base = Math.random().toString(36).slice(2, 8);
+  async get() {
+    return `${this.base}-${this.n}`;
+  }
+  async bump() {
+    this.n++;
+  }
+}

@@ -16,6 +16,19 @@ export class ServerInbox {
     return `${this.baseUrl.replace(/\/$/, "")}/api${path}`;
   }
 
+  private lastVersion: string | null = null;
+
+  /** Cheap check (one small request); downloads conversations only when the server changed. */
+  async poll(): Promise<number> {
+    const res = await this.fetchImpl(this.url("/inbox/version"), { cache: "no-store" });
+    if (!res.ok) return this.sync();
+    const { version } = (await res.json()) as { version: string };
+    if (version === this.lastVersion) return 0;
+    const changed = await this.sync();
+    this.lastVersion = version;
+    return changed;
+  }
+
   /** Pulls server conversations; returns how many were added or changed locally. */
   async sync(): Promise<number> {
     const res = await this.fetchImpl(this.url("/conversations"));

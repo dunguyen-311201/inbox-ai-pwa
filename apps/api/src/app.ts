@@ -1,5 +1,7 @@
 import {
+  type InboxVersion,
   InMemoryConversationRepository,
+  InMemoryInboxVersion,
   parseMessengerWebhook,
   parseTikTokWebhook,
   parseZaloWebhook,
@@ -68,6 +70,9 @@ export interface AppDeps {
   businessContext?: string;
   zalo?: ZaloDeps;
   messenger?: MessengerDeps;
+  inboxVersion?: InboxVersion;
+  /** Last AI failure (fallback to rules/templates), for /api/health diagnostics. */
+  aiStatus?: () => { lastError?: { message: string; at: string } };
   /** Where server-side conversations live: "redis" survives cold starts, "memory" does not. */
   inbox?: "redis" | "memory";
 }
@@ -117,6 +122,7 @@ export function createApp(deps: AppDeps) {
   const ids = new RandomIds();
   const receive = new ReceiveIncomingMessage(repo, deps.classifier, clock, ids);
   const limiter = createRateLimiter(deps.rateLimitPerMinute ?? 30);
+  const inboxVersion = deps.inboxVersion ?? new InMemoryInboxVersion();
 
   const app = new Hono().basePath("/api");
 
@@ -157,6 +163,7 @@ export function createApp(deps: AppDeps) {
       provider: deps.provider ?? "none",
       model: deps.model,
       inbox: deps.inbox ?? "memory",
+      aiError: deps.aiStatus?.().lastError ?? null,
       channels: { zalo: await zaloStatus(), messenger: deps.messenger ? "connected" : "off" },
     }),
   );
@@ -193,15 +200,23 @@ export function createApp(deps: AppDeps) {
   const withProfiles = async (messages: IncomingMessage[], profiles?: ProfileLookup) => {
     if (!profiles) return messages;
     for (const m of messages) {
-      if (await repo.findByChannelCustomer(m.channel, m.customer.externalId)) continue;
+      const existing = await repo.findByChannelCustomer(m.channel, m.customer.externalId);
+      // Look up new senders, and existing ones still shown with the placeholder name.
+      if (existing && existing.customer.displayName !== m.customer.displayName) continue;
       const profile = await profiles.lookup(m.customer.externalId);
-      if (profile) m.customer = { externalId: m.customer.externalId, ...profile };
+      if (!profile) continue;
+      m.customer = { externalId: m.customer.externalId, ...profile };
+      if (existing) {
+        existing.updateCustomerProfile(profile);
+        await repo.save(existing);
+      }
     }
     return messages;
   };
 
   const ingest = async (messages: IncomingMessage[]) => {
     for (const m of messages) await receive.execute(m);
+    if (messages.length) await inboxVersion.bump();
     return messages.length;
   };
 
@@ -298,6 +313,10 @@ export function createApp(deps: AppDeps) {
   );
 
   // ---- Server-side inbox (used when webhooks are connected) ----
+  app.get("/inbox/version", async (c) => {
+    c.header("cache-control", "no-store");
+    return c.json({ version: await inboxVersion.get() });
+  });
   app.get("/conversations", async (c) => {
     const list = await new ListInbox(repo).execute({});
     return c.json({ conversations: list.map(view) });
@@ -322,6 +341,7 @@ export function createApp(deps: AppDeps) {
         conversationId: c.req.param("id"),
         text: body.data.text,
       });
+      await inboxVersion.bump();
       return c.json(view(conv));
     } catch (err) {
       if (err instanceof NotFoundError) throw err;
