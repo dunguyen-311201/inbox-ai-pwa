@@ -1,0 +1,102 @@
+import { createHmac } from "node:crypto";
+import { describe, expect, it, vi } from "vitest";
+import {
+  MessengerGateway,
+  MessengerProfileClient,
+  parseMessengerWebhook,
+  verifyMessengerSignature,
+} from "../src";
+
+const ok = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+describe("verifyMessengerSignature (X-Hub-Signature-256)", () => {
+  const raw = JSON.stringify({ object: "page", entry: [] });
+  const sig = `sha256=${createHmac("sha256", "APP_SECRET").update(raw).digest("hex")}`;
+
+  it("accepts HMAC-SHA256(app secret, raw body)", async () => {
+    expect(
+      await verifyMessengerSignature({ appSecret: "APP_SECRET", rawBody: raw, signature: sig }),
+    ).toBe(true);
+  });
+
+  it("rejects wrong secret, tampered body or missing header", async () => {
+    expect(
+      await verifyMessengerSignature({ appSecret: "OTHER", rawBody: raw, signature: sig }),
+    ).toBe(false);
+    expect(
+      await verifyMessengerSignature({
+        appSecret: "APP_SECRET",
+        rawBody: `${raw} `,
+        signature: sig,
+      }),
+    ).toBe(false);
+    expect(
+      await verifyMessengerSignature({ appSecret: "APP_SECRET", rawBody: raw, signature: "" }),
+    ).toBe(false);
+  });
+});
+
+describe("Messenger mapper attachments", () => {
+  it("maps attachment-only messages to a placeholder", () => {
+    const out = parseMessengerWebhook({
+      object: "page",
+      entry: [
+        {
+          messaging: [
+            {
+              sender: { id: "P1" },
+              timestamp: 1,
+              message: { mid: "m1", attachments: [{ type: "image", payload: { url: "u" } }] },
+            },
+          ],
+        },
+      ],
+    });
+    expect(out[0]).toMatchObject({ externalMessageId: "m1", text: "[Hình ảnh]" });
+  });
+});
+
+describe("MessengerGateway", () => {
+  it("sends with the page token in the Authorization header", async () => {
+    const fetchImpl = vi.fn(async () => ok({ recipient_id: "P1", message_id: "mid.1" }));
+    const gw = new MessengerGateway("PAGE_TOKEN", fetchImpl);
+    expect(await gw.send({ recipientExternalId: "P1", text: "Chào bạn" })).toEqual({
+      externalMessageId: "mid.1",
+    });
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).not.toContain("PAGE_TOKEN");
+    expect((init.headers as Record<string, string>).authorization).toBe("Bearer PAGE_TOKEN");
+  });
+
+  it("surfaces Graph API error messages", async () => {
+    const gw = new MessengerGateway(
+      "T",
+      vi.fn(async () =>
+        ok(
+          { error: { message: "This message is sent outside of allowed window.", code: 10 } },
+          400,
+        ),
+      ),
+    );
+    await expect(gw.send({ recipientExternalId: "P", text: "x" })).rejects.toThrow(
+      /allowed window/,
+    );
+  });
+});
+
+describe("MessengerProfileClient", () => {
+  it("returns the customer's name and picture, or null when Graph refuses", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(
+        ok({ first_name: "Lan", last_name: "Nguyễn", profile_pic: "p.jpg", id: "P1" }),
+      )
+      .mockResolvedValueOnce(ok({ error: { message: "no permission" } }, 400));
+    const p = new MessengerProfileClient("T", fetchImpl);
+    expect(await p.lookup("P1")).toEqual({ displayName: "Nguyễn Lan", avatarUrl: "p.jpg" });
+    const url = new URL((fetchImpl.mock.calls[0] as unknown as [string])[0]);
+    expect(url.pathname).toMatch(/\/P1$/);
+    expect(url.searchParams.get("fields")).toBe("first_name,last_name,profile_pic");
+    expect(await p.lookup("P2")).toBeNull();
+  });
+});

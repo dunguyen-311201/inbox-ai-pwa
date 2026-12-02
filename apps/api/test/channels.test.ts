@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import {
   InMemoryOAuthStateStore,
   InMemoryZaloTokenStore,
@@ -176,5 +176,73 @@ describe("depsFromEnv Zalo + Redis wiring", () => {
     expect(depsFromEnv({ KV_REST_API_URL: "https://x", KV_REST_API_TOKEN: "t" }).inbox).toBe(
       "redis",
     );
+  });
+});
+
+describe("Messenger webhook security", () => {
+  const raw = JSON.stringify({
+    object: "page",
+    entry: [
+      {
+        messaging: [
+          {
+            sender: { id: "P1" },
+            timestamp: 1764579600000,
+            message: { mid: "m1", text: "Shop ơi" },
+          },
+        ],
+      },
+    ],
+  });
+  const sig = `sha256=${createHmac("sha256", "APP_SECRET").update(raw).digest("hex")}`;
+  const app = () =>
+    createApp({
+      classifier: new RuleBasedClassifier(),
+      suggester: new TemplateReplySuggester(),
+      gateway: new MockChannelGateway(),
+      aiEnabled: false,
+      model: "rule-based",
+      rateLimitPerMinute: 1000,
+      messenger: {
+        appSecret: "APP_SECRET",
+        profiles: { lookup: async () => ({ displayName: "Nguyễn Lan" }) },
+      },
+    });
+  const req = (signature?: string) => ({
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(signature ? { "x-hub-signature-256": signature } : {}),
+    },
+    body: raw,
+  });
+
+  it("rejects events without a valid X-Hub-Signature-256", async () => {
+    expect((await app().request("/api/webhooks/messenger", req())).status).toBe(401);
+    expect((await app().request("/api/webhooks/messenger", req("sha256=00"))).status).toBe(401);
+  });
+
+  it("accepts signed events and names the customer from their profile", async () => {
+    const a = app();
+    const res = await a.request("/api/webhooks/messenger", req(sig));
+    expect(await res.json()).toEqual({ received: 1 });
+    const inbox = (await (await a.request("/api/conversations")).json()) as {
+      conversations: { customer: { displayName: string } }[];
+    };
+    expect(inbox.conversations[0]?.customer.displayName).toBe("Nguyễn Lan");
+  });
+
+  it("health reports messenger status and config wires it from env", async () => {
+    const health = (await (await app().request("/api/health")).json()) as {
+      channels: { messenger: string };
+    };
+    expect(health.channels.messenger).toBe("connected");
+    const d = depsFromEnv({
+      MESSENGER_PAGE_ACCESS_TOKEN: "T",
+      MESSENGER_APP_SECRET: "S",
+      MESSENGER_VERIFY_TOKEN: "v",
+    });
+    expect(d.messenger?.appSecret).toBe("S");
+    expect(d.messenger?.profiles).toBeDefined();
   });
 });
