@@ -42,6 +42,7 @@ export class ReceiveIncomingMessage {
       id: input.externalMessageId,
       text: input.text,
       sentAt: input.sentAt,
+      ...(input.attachments?.length ? { attachments: input.attachments } : {}),
     });
 
     let classificationError: string | undefined;

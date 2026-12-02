@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from "vitest";
-import { AutoReplyToCustomer } from "../src/application/auto-reply";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { AutoReplyToCustomer, PHOTO_RECEIVED_MESSAGE } from "../src/application/auto-reply";
 import type {
   AutoReplySettings,
   AutoReplySettingsStore,
@@ -396,5 +396,60 @@ describe("Asking the customer back when unsure", () => {
       action: "handoff",
       reason: "unclear",
     });
+  });
+});
+
+describe("Greetings and photos", () => {
+  beforeEach(() => {
+    ENTRIES.push(
+      FaqEntry.create({
+        id: "greeting",
+        topic: "booking",
+        question: "Xin chào",
+        variants: ["hi"],
+        answer: "Dạ Aura Clinic xin chào bạn ạ!",
+        quickLabel: "Chào",
+        followUps: ["address", "hours"],
+      }),
+    );
+  });
+  afterEach(() => {
+    ENTRIES.pop();
+  });
+
+  it("greets again when the customer says hi twice, instead of calling staff", async () => {
+    await seed("hi");
+    const uc = make(new StubMatcher({ entryId: "greeting", confidence: 0.88, source: "keyword" }));
+    await uc.execute({ conversationId: "conv-1" });
+    const c = await repo.findById("conv-1");
+    c?.receiveCustomerMessage({ id: "mid-2", text: "Hi", sentAt: clock.now() });
+    if (c) await repo.save(c);
+
+    expect(await uc.execute({ conversationId: "conv-1" })).toMatchObject({
+      action: "replied",
+      faqId: "greeting",
+    });
+    expect((await repo.findById("conv-1"))?.handoff).toBeNull();
+  });
+
+  it("hands a photo to staff with a 'received your photo' message, without asking back", async () => {
+    settings.value = { ...settings.value, clarify: true };
+    await seed("[Hình ảnh]");
+    const matcher = new StubMatcher(null);
+    const out = await make(matcher).execute({ conversationId: "conv-1" });
+
+    expect(out).toEqual({ action: "handoff", reason: "attachment" });
+    expect(matcher.calls).toEqual([]);
+    expect(gateway.sent.map((s) => s.text)).toEqual([PHOTO_RECEIVED_MESSAGE]);
+    expect((await repo.findById("conv-1"))?.handoff?.reason).toBe("attachment");
+  });
+
+  it("ignores a sticker", async () => {
+    await seed("[Sticker]", "zalo");
+    expect(await make(new StubMatcher(null)).execute({ conversationId: "conv-1" })).toEqual({
+      action: "skipped",
+      reason: "sticker",
+    });
+    expect(gateway.sent).toHaveLength(0);
   });
 });

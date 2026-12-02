@@ -2,7 +2,7 @@ import type { Channel } from "../domain/channel";
 import type { Classification } from "../domain/classification";
 import type { Conversation, Customer } from "../domain/conversation";
 import type { FaqEntry, FaqKnowledgeBase, HandoffReason } from "../domain/faq";
-import type { Message } from "../domain/message";
+import type { Message, MessageAttachment } from "../domain/message";
 import type { ReplySuggestion } from "../domain/reply-suggestion";
 
 /** Driven port: persistence of the Conversation aggregate. */
@@ -79,6 +79,8 @@ export interface IncomingMessage {
   sentAt: Date;
   /** Payload of a tapped quick reply button (e.g. `FAQ:address`). */
   quickReplyPayload?: string;
+  /** Photos, videos, stickers… (the text then holds a label such as "[Hình ảnh]"). */
+  attachments?: MessageAttachment[];
 }
 
 // ---- FAQ chatbot ----

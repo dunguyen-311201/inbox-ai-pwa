@@ -3,7 +3,7 @@ import { Classification, type ClassificationProps } from "./classification";
 import { DomainError } from "./errors";
 import type { DomainEvent } from "./events";
 import type { HandoffReason } from "./faq";
-import type { Message } from "./message";
+import { cleanAttachments, type Message, type MessageAttachment } from "./message";
 import { ReplySuggestion, type ReplySuggestionProps } from "./reply-suggestion";
 
 export type ConversationStatus = "open" | "replied" | "archived";
@@ -28,6 +28,7 @@ export interface ConversationSnapshot {
     sentAt: string;
     sentBy?: "bot";
     faqId?: string;
+    attachments?: readonly MessageAttachment[];
   }[];
   classification: ClassificationProps | null;
   suggestions: ReplySuggestionProps[];
@@ -44,6 +45,7 @@ interface NewMessage {
   id: string;
   text: string;
   sentAt: Date;
+  attachments?: readonly MessageAttachment[];
 }
 
 /**
@@ -149,7 +151,14 @@ export class Conversation {
     const text = msg.text.trim();
     if (!text) throw new DomainError("Message text must not be empty");
     if (this.hasMessage(msg.id)) return; // idempotent: webhooks may be delivered twice
-    this._messages.push({ id: msg.id, direction: "inbound", text, sentAt: msg.sentAt });
+    const attachments = cleanAttachments(msg.attachments);
+    this._messages.push({
+      id: msg.id,
+      direction: "inbound",
+      text,
+      sentAt: msg.sentAt,
+      ...(attachments.length ? { attachments } : {}),
+    });
     this._unread += 1;
     if (this._status !== "open") this._status = "open";
     this._suggestions = [];
@@ -242,7 +251,15 @@ export class Conversation {
     const c = new Conversation(s.id, s.channel, s.customer, new Date(s.openedAt));
     c._status = s.status;
     c._unread = s.unreadCount;
-    c._messages = s.messages.map((m) => ({ ...m, sentAt: new Date(m.sentAt) }));
+    c._messages = s.messages.map((m) => {
+      const { attachments, ...rest } = m;
+      const clean = cleanAttachments(attachments);
+      return {
+        ...rest,
+        sentAt: new Date(m.sentAt),
+        ...(clean.length ? { attachments: clean } : {}),
+      };
+    });
     c._classification = s.classification ? Classification.create(s.classification) : null;
     c._suggestions = s.suggestions.map((x) => ReplySuggestion.create(x));
     c._handoff = s.handoff ? { ...s.handoff } : null;

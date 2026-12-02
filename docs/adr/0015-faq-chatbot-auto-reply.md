@@ -42,6 +42,7 @@ Chọn phương án 3.
 - Khi chưa chắc (khớp thấp hoặc không khớp), bot hỏi lại một lần "Bạn muốn hỏi về…" với 2–3 câu gần nhất làm nút (`clarify`, mặc định bật, `AUTO_REPLY_CLARIFY=false` để tắt); khách vẫn chưa rõ → chuyển nhân viên (`unclear`).
 - FAQ có thể có nút link (`link`), vd "Xem bản đồ" → Google Maps: Messenger gửi button template, kênh khác ghi link trong tin.
 - Trước mỗi tin bot, Messenger nhận `mark_seen` + `typing_on` rồi chờ 0,6–2 giây (`ChannelGateway.send({ typing: true })`); lỗi sender action không chặn tin trả lời. Tin nhân viên gửi không có độ trễ này.
+- Tin chỉ có ảnh/video/tệp (nhãn `[Hình ảnh]`…) → chuyển nhân viên (`attachment`) kèm tin "đã nhận được hình ảnh", không hỏi lại; `[Sticker]` → bỏ qua. URL ảnh/video/sticker từ webhook được lưu ở `Message.attachments` (chỉ https) để hộp thư hiện trực tiếp; link CDN của Meta/Zalo có thể hết hạn, khi đó app hiện link thay cho xem trước. Khách chào lại (`greeting`) không tính là hỏi lại cùng ý.
 - Câu hỏi gợi ý sẵn (ice breakers, tối đa 4): `FaqKnowledgeBase.starters()` xếp câu bot đã trả lời nhiều nhất trước, rồi menu của `greeting`, rồi phần còn lại. Admin bấm "Đưa lên Messenger" (`POST /api/chatbot/starters/publish` → Messenger Profile API). Khách bấm → postback `FAQ:<id>`, xử lý như quick reply.
 
 ## Hệ quả

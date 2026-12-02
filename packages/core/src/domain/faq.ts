@@ -204,6 +204,7 @@ export const HANDOFF_REASONS = [
   "human_requested",
   "repeated_question",
   "unclear",
+  "attachment",
 ] as const;
 export type HandoffReason = (typeof HANDOFF_REASONS)[number];
 
@@ -214,6 +215,7 @@ export const HANDOFF_LABELS: Record<HandoffReason, string> = {
   human_requested: "Khách muốn gặp nhân viên",
   repeated_question: "Khách hỏi lại cùng ý",
   unclear: "Bot chưa hiểu câu hỏi",
+  attachment: "Khách gửi ảnh / tệp",
 };
 
 /** Hours after the customer's last message during which a page may reply (platform policy). */

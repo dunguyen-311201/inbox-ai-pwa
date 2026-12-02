@@ -116,3 +116,32 @@ describe("Conversation.updateCustomerProfile", () => {
     expect(() => c.updateCustomerProfile({ displayName: "  " })).toThrow(DomainError);
   });
 });
+
+describe("Conversation: photos, videos, stickers", () => {
+  it("keeps https attachments of a customer message and survives a snapshot round trip", () => {
+    const c = newConversation();
+    c.receiveCustomerMessage({
+      id: "m1",
+      text: "[Hình ảnh]",
+      sentAt: t0,
+      attachments: [
+        { type: "image", url: "https://cdn.example.com/a.jpg" },
+        { type: "video", url: "http://insecure.example.com/v.mp4" },
+        { type: "image", url: "javascript:alert(1)" },
+      ],
+    });
+    expect(c.messages[0]?.attachments).toEqual([
+      { type: "image", url: "https://cdn.example.com/a.jpg" },
+    ]);
+    const back = Conversation.fromSnapshot(c.toSnapshot());
+    expect(back.messages[0]?.attachments).toEqual([
+      { type: "image", url: "https://cdn.example.com/a.jpg" },
+    ]);
+  });
+
+  it("leaves plain text messages without attachments", () => {
+    const c = newConversation();
+    c.receiveCustomerMessage({ id: "m1", text: "Hi", sentAt: t0 });
+    expect(c.messages[0]).not.toHaveProperty("attachments");
+  });
+});
