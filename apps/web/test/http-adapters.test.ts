@@ -44,6 +44,7 @@ describe("HTTP adapters", () => {
     expect(await detectServer("", fakeFetch({ ok: true, ai: true, model: "m" }).f)).toEqual({
       ai: true,
       model: "m",
+      inbox: "memory",
     });
     expect(await detectServer("", fakeFetch({}, 404).f)).toBeNull();
   });
