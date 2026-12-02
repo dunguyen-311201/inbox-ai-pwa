@@ -1644,3 +1644,17 @@ fieldset.chips {
   text-decoration: underline;
   font-size: 14px;
 }
+
+.photo-btn {
+  cursor: pointer;
+  position: relative;
+}
+.photo-btn input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.photo-btn.busy {
+  opacity: 0.5;
+}

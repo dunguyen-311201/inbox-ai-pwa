@@ -50,6 +50,17 @@ export interface ChannelGateway {
     /** Show "typing…" to the customer before the message lands (bot replies), where supported. */
     typing?: boolean;
   }): Promise<{ externalMessageId: string }>;
+  /** Sends a photo, where the channel supports it. `url` lets the inbox show what was sent. */
+  sendImage?(input: {
+    channel: Channel;
+    recipientExternalId: string;
+    image: OutgoingImage;
+  }): Promise<{ externalMessageId: string; url?: string }>;
+}
+
+export interface OutgoingImage {
+  bytes: Uint8Array;
+  mimeType: string;
 }
 
 export interface LinkButton {

@@ -100,6 +100,8 @@ interface Props {
   onBack: () => void;
   onSuggest: () => void;
   onSend: (text: string) => void;
+  /** Present when photos can be sent on this conversation's channel. */
+  onSendImage?: (file: File) => void;
 }
 
 export function AiCard({ conversation: c }: { conversation: Conversation }) {
@@ -128,7 +130,14 @@ export function AiCard({ conversation: c }: { conversation: Conversation }) {
   );
 }
 
-export function ConversationView({ conversation: c, busy, onBack, onSuggest, onSend }: Props) {
+export function ConversationView({
+  conversation: c,
+  busy,
+  onBack,
+  onSuggest,
+  onSend,
+  onSendImage,
+}: Props) {
   const [draft, setDraft] = useState("");
   const [showEmoji, setShowEmoji] = useState(false);
   const boxRef = useRef<HTMLTextAreaElement>(null);
@@ -262,6 +271,22 @@ export function ConversationView({ conversation: c, busy, onBack, onSuggest, onS
           >
             <Icon.Smile />
           </button>
+          {onSendImage && (
+            <label className={`emoji-btn photo-btn ${busy === "send" ? "busy" : ""}`}>
+              <Icon.Image />
+              <input
+                type="file"
+                accept="image/*"
+                aria-label="Gửi ảnh"
+                disabled={busy === "send" || c.status === "archived"}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f) onSendImage(f);
+                }}
+              />
+            </label>
+          )}
           <textarea
             ref={boxRef}
             aria-label="Câu trả lời"

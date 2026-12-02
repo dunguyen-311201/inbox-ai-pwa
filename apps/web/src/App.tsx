@@ -108,6 +108,9 @@ export function App() {
             onBack={() => inbox.open(null)}
             onSuggest={() => inbox.suggest(selected.id)}
             onSend={(text) => inbox.send(selected.id, text)}
+            {...(inbox.sendImage && selected.channel === "messenger"
+              ? { onSendImage: (f: File) => inbox.sendImage?.(selected.id, f) }
+              : {})}
           />
         ) : (
           <div className="placeholder">

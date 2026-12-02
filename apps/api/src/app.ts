@@ -44,6 +44,7 @@ import {
   type ReplySuggester,
   type SafetyPolicy,
   SENTIMENTS,
+  SendImageReply,
   SendReply,
 } from "@inbox/core";
 import { Hono } from "hono";
@@ -560,6 +561,37 @@ export function createApp(deps: AppDeps) {
       if (err instanceof NotFoundError) throw err;
       // Channel API refused (expired token, 48 h window, quota…): tell the agent why.
       console.warn("reply failed:", (err as Error)?.message);
+      return c.json({ error: "channel_error", message: (err as Error)?.message ?? "" }, 502);
+    }
+  });
+
+  const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+  const MAX_IMAGE_BYTES = 4 * 1024 * 1024; // Vercel functions accept ~4.5 MB request bodies
+  app.post("/conversations/:id/image", async (c) => {
+    const form = await c.req.formData().catch(() => null);
+    const file = form?.get("file");
+    if (!(file instanceof Blob) || !IMAGE_TYPES.includes(file.type)) {
+      return c.json(
+        { error: "invalid_image", message: "Chỉ gửi được ảnh JPG, PNG, WebP, GIF." },
+        400,
+      );
+    }
+    if (file.size > MAX_IMAGE_BYTES) {
+      return c.json({ error: "too_large", message: "Ảnh quá 4 MB." }, 413);
+    }
+    try {
+      const conv = await new SendImageReply(repo, deps.gateway, clock, ids).execute({
+        conversationId: c.req.param("id"),
+        image: { bytes: new Uint8Array(await file.arrayBuffer()), mimeType: file.type },
+      });
+      await inboxVersion.bump();
+      return c.json(view(conv));
+    } catch (err) {
+      if (err instanceof NotFoundError) throw err;
+      if (err instanceof DomainError) {
+        return c.json({ error: "unsupported", message: err.message }, 422);
+      }
+      console.warn("image reply failed:", (err as Error)?.message);
       return c.json({ error: "channel_error", message: (err as Error)?.message ?? "" }, 502);
     }
   });

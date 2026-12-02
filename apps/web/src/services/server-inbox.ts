@@ -64,4 +64,22 @@ export class ServerInbox {
     await this.repo.save(conversation);
     return conversation;
   }
+
+  /** Uploads a photo reply; null when the server does not own the thread (demo data). */
+  async replyImage(conversationId: string, image: Blob): Promise<Conversation | null> {
+    const form = new FormData();
+    form.set("file", image, "photo.jpg");
+    const res = await this.fetchImpl(
+      this.url(`/conversations/${encodeURIComponent(conversationId)}/image`),
+      { method: "POST", body: form },
+    );
+    if (res.status === 404) return null;
+    const body = (await res.json().catch(() => ({}))) as ConversationSnapshot & {
+      message?: string;
+    };
+    if (!res.ok) throw new Error(body.message || `API ${res.status}`);
+    const conversation = Conversation.fromSnapshot(body);
+    await this.repo.save(conversation);
+    return conversation;
+  }
 }
