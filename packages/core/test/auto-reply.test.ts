@@ -235,6 +235,17 @@ describe("AutoReplyToCustomer", () => {
     expect(await uc.execute({ conversationId: "conv-1" })).toMatchObject({ action: "replied" });
   });
 
+  it("ignores a re-delivered webhook for a message that was already answered", async () => {
+    await seed("mấy giờ mở cửa");
+    const uc = make(new StubMatcher({ entryId: "hours", confidence: 0.9, source: "keyword" }));
+    await uc.execute({ conversationId: "conv-1" });
+    expect(await uc.execute({ conversationId: "conv-1" })).toEqual({
+      action: "skipped",
+      reason: "already_answered",
+    });
+    expect(gateway.sent).toHaveLength(1);
+  });
+
   it("stays quiet while a human owns the conversation", async () => {
     const c = await seed("mấy giờ mở cửa");
     c.requestHuman("medical", clock.now());

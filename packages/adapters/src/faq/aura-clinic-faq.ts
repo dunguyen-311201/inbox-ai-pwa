@@ -13,6 +13,31 @@ export const AURA_CLINIC_CONTEXT =
   'Aura Clinic, phòng khám da liễu – thẩm mỹ tại [ĐỊA CHỈ], Quận 7, TP.HCM. Mở cửa [GIỜ MỞ CỬA]. Dịch vụ: trị mụn, trị nám/tàn nhang, triệt lông, [DỊCH VỤ KHÁC]. Liệu trình do bác sĩ chỉ định sau buổi soi da [MIỄN PHÍ / GIÁ]. Không chẩn đoán, không hứa hẹn kết quả qua tin nhắn; câu hỏi về triệu chứng, thuốc, biến chứng thì mời khách gặp bác sĩ. Thanh toán: [TIỀN MẶT, CHUYỂN KHOẢN, THẺ, TRẢ GÓP]. Xưng "Aura Clinic", gọi khách là "bạn", lịch sự, có "dạ/ạ".';
 
 export const AURA_CLINIC_FAQ: FaqEntryProps[] = [
+  // ---- Chào / menu ----
+  {
+    id: "greeting",
+    topic: "booking",
+    question: "Xin chào, có ai hỗ trợ không?",
+    variants: [
+      "hi",
+      "hello",
+      "chào",
+      "xin chào",
+      "chào shop",
+      "alo",
+      "có ai không",
+      "có ai hỗ trợ",
+      "hỗ trợ tôi",
+      "cần tư vấn",
+      "tư vấn giúp",
+      "shop ơi",
+      "ad ơi",
+    ],
+    answer:
+      "Dạ Aura Clinic xin chào bạn ạ! Bạn cần tư vấn về đặt lịch, bảng giá, dịch vụ hay địa chỉ phòng khám? Bạn chọn nhanh bên dưới hoặc nhắn câu hỏi, bên mình hỗ trợ ngay ạ.",
+    quickLabel: "Bắt đầu",
+    followUps: ["book-appointment", "price-list", "services-list", "address"],
+  },
   // ---- Đặt lịch ----
   {
     id: "book-appointment",

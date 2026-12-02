@@ -65,18 +65,31 @@ export class HybridFaqMatcher implements FaqMatcher {
   constructor(
     private readonly keywords: FaqMatcher,
     private readonly ai?: FaqMatcher,
-    private readonly opts: { acceptAt?: number; onError?: (err: unknown) => void } = {},
+    private readonly opts: {
+      acceptAt?: number;
+      /** A webhook must answer fast: give up on the LLM after this long (default 6 s). */
+      aiTimeoutMs?: number;
+      onError?: (err: unknown) => void;
+    } = {},
   ) {}
 
   async match(input: MatchInput): Promise<FaqMatch | null> {
     const kw = await this.keywords.match(input);
     if (!this.ai || (kw && kw.confidence >= (this.opts.acceptAt ?? 0.8))) return kw;
     try {
-      const ai = await this.ai.match(input);
+      const ai = await withTimeout(this.ai.match(input), this.opts.aiTimeoutMs ?? 6000);
       if (ai && ai.confidence >= (kw?.confidence ?? 0)) return ai;
     } catch (err) {
       this.opts.onError?.(err);
     }
     return kw;
   }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`FAQ AI match timed out after ${ms} ms`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
 }

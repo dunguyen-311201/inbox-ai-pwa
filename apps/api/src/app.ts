@@ -290,7 +290,9 @@ export function createApp(deps: AppDeps) {
 
   const ingest = async (messages: IncomingMessage[]) => {
     for (const m of messages) {
-      const { conversation } = await receive.execute(m);
+      // 1) store + show the message at once, 2) let the bot answer, 3) classify (AI, slowest).
+      const { conversation } = await receive.execute(m, { classify: false });
+      await inboxVersion.bump();
       try {
         const outcome = await autoReply.execute({
           conversationId: conversation.id,
@@ -303,6 +305,8 @@ export function createApp(deps: AppDeps) {
         // The message is stored; a person can still answer it from the inbox.
         console.warn("auto-reply failed:", (err as Error)?.message);
       }
+      await inboxVersion.bump();
+      await receive.execute(m);
     }
     if (messages.length) await inboxVersion.bump();
     return messages.length;

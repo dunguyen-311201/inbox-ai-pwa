@@ -122,6 +122,13 @@ export class Conversation {
     return this._messages.some((m) => m.sentBy === "bot" && m.faqId === faqId);
   }
 
+  /** Did the bot answer this FAQ at or after `since`? */
+  botAnsweredSince(faqId: string, since: Date): boolean {
+    return this._messages.some(
+      (m) => m.sentBy === "bot" && m.faqId === faqId && m.sentAt.getTime() >= since.getTime(),
+    );
+  }
+
   get lastMessageAt(): Date {
     return this._messages.at(-1)?.sentAt ?? this.openedAt;
   }
