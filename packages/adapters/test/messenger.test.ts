@@ -68,6 +68,48 @@ describe("MessengerGateway", () => {
     expect((init.headers as Record<string, string>).authorization).toBe("Bearer PAGE_TOKEN");
   });
 
+  it("shows 'typing…' to the customer, waits a moment, then sends (bot replies)", async () => {
+    const fetchImpl = vi.fn(async () => ok({ recipient_id: "P1", message_id: "mid.2" }));
+    const sleep = vi.fn(async () => {});
+    const gw = new MessengerGateway("PAGE", fetchImpl, "v21.0", { sleep });
+    await gw.send({ recipientExternalId: "P1", text: "Dạ phòng khám mở cửa 8h ạ.", typing: true });
+
+    const bodies = fetchImpl.mock.calls.map(
+      (c) =>
+        JSON.parse((c as unknown as [string, RequestInit])[1].body as string) as Record<
+          string,
+          unknown
+        >,
+    );
+    expect(bodies.map((b) => b.sender_action ?? "message")).toEqual([
+      "mark_seen",
+      "typing_on",
+      "message",
+    ]);
+    expect(bodies[1]).toMatchObject({ recipient: { id: "P1" }, sender_action: "typing_on" });
+    expect(sleep).toHaveBeenCalledOnce();
+    const ms = (sleep.mock.calls[0] as unknown as [number])[0];
+    expect(ms).toBeGreaterThanOrEqual(500);
+    expect(ms).toBeLessThanOrEqual(2000);
+  });
+
+  it("still sends the reply when the typing indicator fails", async () => {
+    let n = 0;
+    const fetchImpl = vi.fn(async () =>
+      ++n <= 2 ? ok({ error: { message: "nope" } }, 400) : ok({ message_id: "mid.3" }),
+    );
+    const gw = new MessengerGateway("PAGE", fetchImpl, "v21.0", { sleep: async () => {} });
+    expect(await gw.send({ recipientExternalId: "P1", text: "x", typing: true })).toEqual({
+      externalMessageId: "mid.3",
+    });
+  });
+
+  it("does not show typing for staff replies", async () => {
+    const fetchImpl = vi.fn(async () => ok({ message_id: "mid.4" }));
+    await new MessengerGateway("PAGE", fetchImpl).send({ recipientExternalId: "P1", text: "x" });
+    expect(fetchImpl).toHaveBeenCalledOnce();
+  });
+
   it("surfaces Graph API error messages", async () => {
     const gw = new MessengerGateway(
       "T",
