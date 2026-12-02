@@ -21,13 +21,14 @@ const conv = (messages: Msg[], id = "c1") =>
     suggestions: [],
   });
 
-const view = (c: Conversation) => (
+const view = (c: Conversation, onSendImage?: (f: File) => void) => (
   <ConversationView
     conversation={c}
     busy={null}
     onBack={() => {}}
     onSuggest={() => {}}
     onSend={() => {}}
+    {...(onSendImage ? { onSendImage } : {})}
   />
 );
 
@@ -162,5 +163,22 @@ describe("ConversationView: media", () => {
     expect(screen.getByRole("img", { name: "Sticker" })).toBeTruthy();
     expect(screen.queryByText("[Hình ảnh]")).toBeNull();
     expect(screen.queryByText("[Video]")).toBeNull();
+  });
+});
+
+describe("ConversationView: sending a photo", () => {
+  it("lets staff pick a photo to send", () => {
+    const onSendImage = vi.fn();
+    render(view(conv(first), onSendImage));
+    const input = screen.getByLabelText("Gửi ảnh") as HTMLInputElement;
+    expect(input.accept).toBe("image/*");
+    const file = new File([new Uint8Array([1])], "a.jpg", { type: "image/jpeg" });
+    fireEvent.change(input, { target: { files: [file] } });
+    expect(onSendImage).toHaveBeenCalledWith(file);
+  });
+
+  it("hides the photo button when the conversation cannot send photos", () => {
+    render(view(conv(first)));
+    expect(screen.queryByLabelText("Gửi ảnh")).toBeNull();
   });
 });

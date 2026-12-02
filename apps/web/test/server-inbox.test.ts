@@ -92,6 +92,30 @@ describe("ServerInbox", () => {
     expect((await repo.findById("conv-z1"))?.messages.at(-1)?.id).toBe("zm-9");
   });
 
+  it("uploads a photo reply and stores the returned conversation", async () => {
+    const repo = new KeyValueConversationRepository(memory());
+    const replied = snapshot({
+      messages: [
+        ...snapshot().messages,
+        {
+          id: "img-1",
+          direction: "outbound",
+          text: "[Hình ảnh]",
+          sentAt: "2026-12-01T00:03:00.000Z",
+          attachments: [{ type: "image", url: "https://cdn.example.com/a.jpg" }],
+        },
+      ],
+    });
+    const fetchImpl = vi.fn(async () => json({ ...replied, urgent: false }));
+    const inbox = new ServerInbox("https://api.example", repo, fetchImpl);
+    const blob = new Blob([new Uint8Array([1])], { type: "image/jpeg" });
+    const c = await inbox.replyImage("conv-z1", blob);
+    expect(c?.messages.at(-1)?.attachments?.[0]?.url).toBe("https://cdn.example.com/a.jpg");
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.example/api/conversations/conv-z1/image");
+    expect((init.body as FormData).get("file")).toBeInstanceOf(Blob);
+  });
+
   it("returns null when the server does not know the conversation (local demo data)", async () => {
     const repo = new KeyValueConversationRepository(memory());
     const inbox = new ServerInbox(
