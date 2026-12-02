@@ -180,13 +180,13 @@ export function ConversationView({ conversation: c, busy, onBack, onSuggest, onS
           </section>
         )}
         {showEmoji && (
-          <div className="emoji-grid" role="group" aria-label="Emoji">
+          <fieldset className="emoji-grid" aria-label="Emoji">
             {EMOJIS.map((e) => (
               <button type="button" key={e} aria-label={e} onClick={() => insertEmoji(e)}>
                 {e}
               </button>
             ))}
-          </div>
+          </fieldset>
         )}
         <div className="composer">
           <button
