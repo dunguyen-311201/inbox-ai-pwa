@@ -1600,3 +1600,15 @@ fieldset.chips {
     animation: none;
   }
 }
+
+.cb-starters {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+}
+.cb-starters li span + .tag {
+  margin-left: 6px;
+}

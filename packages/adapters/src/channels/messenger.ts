@@ -17,6 +17,8 @@ interface MessengerEvent {
     quick_reply?: { payload?: string };
     attachments?: { type?: string }[];
   };
+  /** Tapped ice breaker / persistent-menu item / postback button. */
+  postback?: { mid?: string; title?: string; payload?: string };
 }
 
 const ATTACHMENT_TEXT: Record<string, string> = {
@@ -38,6 +40,22 @@ export function parseMessengerWebhook(body: unknown): IncomingMessage[] {
   const out: IncomingMessage[] = [];
   for (const entry of b.entry) {
     for (const ev of entry.messaging ?? []) {
+      const pb = ev.postback;
+      if (pb && ev.sender?.id && (pb.title || pb.payload)) {
+        // A tapped starter question reads like the customer typed it, and carries the FAQ id.
+        out.push({
+          channel: "messenger",
+          externalMessageId: pb.mid ?? `pb-${ev.sender.id}-${ev.timestamp ?? Date.now()}`,
+          customer: {
+            externalId: ev.sender.id,
+            displayName: `Khách Messenger ${ev.sender.id.slice(-4)}`,
+          },
+          text: (pb.title || pb.payload || "").trim(),
+          sentAt: new Date(ev.timestamp ?? Date.now()),
+          ...(pb.payload ? { quickReplyPayload: pb.payload } : {}),
+        });
+        continue;
+      }
       const m = ev.message;
       if (!m || m.is_echo || !m.mid || !ev.sender?.id) continue;
       const type = m.attachments?.[0]?.type;
@@ -186,6 +204,44 @@ export class MessengerGateway implements Pick<ChannelGateway, "send"> {
       throw new Error(`Messenger send failed: ${json.error?.message ?? res.status}`);
     }
     return { externalMessageId: json.message_id ?? "" };
+  }
+}
+
+/** Page-level Messenger setup (Messenger Profile API). */
+export class MessengerPageSetup {
+  constructor(
+    private readonly pageAccessToken: string,
+    private readonly fetchImpl: typeof fetch = (...a) => fetch(...a),
+    private readonly graphVersion = "v21.0",
+  ) {}
+
+  /**
+   * Ice breakers: up to 4 questions shown when a customer opens the chat, before typing.
+   * Tapping one sends a postback with its payload (handled like a quick reply).
+   */
+  async setIceBreakers(items: { question: string; payload: string }[]): Promise<void> {
+    const res = await this.fetchImpl(`${GRAPH}/${this.graphVersion}/me/messenger_profile`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${this.pageAccessToken}`,
+      },
+      body: JSON.stringify({
+        ice_breakers: [
+          {
+            locale: "default",
+            call_to_actions: items.slice(0, 4).map((i) => ({
+              question: i.question.slice(0, 80),
+              payload: i.payload.slice(0, 1000),
+            })),
+          },
+        ],
+      }),
+    });
+    const json = (await res.json().catch(() => ({}))) as GraphError;
+    if (!res.ok || json.error) {
+      throw new Error(`Messenger setup failed: ${json.error?.message ?? res.status}`);
+    }
   }
 }
 

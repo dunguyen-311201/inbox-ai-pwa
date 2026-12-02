@@ -169,7 +169,32 @@ export class FaqKnowledgeBase {
       .map((f) => this.byId.get(f))
       .filter((e): e is FaqEntry => Boolean(e));
   }
+
+  /**
+   * Questions offered before the customer types anything (Messenger ice breakers: max 4).
+   * Order: what customers asked most (`popularIds`), then the greeting menu, then the rest.
+   */
+  starters(popularIds: readonly string[] = [], max = MAX_STARTERS): FaqEntry[] {
+    const ids = [
+      ...popularIds,
+      ...(this.byId.get(MENU_FAQ_ID)?.followUps ?? []),
+      ...this.entries.map((e) => e.id),
+    ];
+    const picked: FaqEntry[] = [];
+    for (const id of new Set(ids)) {
+      const e = this.byId.get(id);
+      if (!e || e.id === MENU_FAQ_ID) continue;
+      picked.push(e);
+      if (picked.length >= max) break;
+    }
+    return picked;
+  }
 }
+
+/** The FAQ entry that greets the customer and lists the main topics. */
+export const MENU_FAQ_ID = "greeting";
+/** Messenger allows 4 ice breakers. */
+export const MAX_STARTERS = 4;
 
 /** Why the bot stopped and asked for a person (see the clinic's handover rules). */
 export const HANDOFF_REASONS = [
