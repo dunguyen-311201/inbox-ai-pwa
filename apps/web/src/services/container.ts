@@ -30,6 +30,8 @@ export interface Container {
   receive: ReceiveIncomingMessage;
   suggest: GenerateReplySuggestions;
   reply: { execute(input: { conversationId: string; text: string }): Promise<Conversation> };
+  /** Sends a photo through the server (server mode only). */
+  replyImage?: (conversationId: string, image: Blob) => Promise<Conversation | null>;
   /** Pulls conversations from the server inbox (server mode); returns how many changed. */
   sync: () => Promise<number>;
   /** Cheap change check for near-realtime updates; 0 when nothing new. */
@@ -110,6 +112,7 @@ export function createContainer(
             (await server.reply(i.conversationId, i.text)) ?? localReply.execute(i),
         }
       : localReply,
+    ...(server ? { replyImage: (id: string, image: Blob) => server.replyImage(id, image) } : {}),
     sync: server ? () => server.sync().catch(() => 0) : async () => 0,
     poll: server ? () => server.poll().catch(() => 0) : async () => 0,
     list: new ListInbox(repo),

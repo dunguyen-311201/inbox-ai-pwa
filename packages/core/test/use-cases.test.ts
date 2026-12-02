@@ -3,8 +3,9 @@ import { GenerateReplySuggestions } from "../src/application/generate-reply-sugg
 import { GetInboxStats } from "../src/application/get-inbox-stats";
 import { ListInbox } from "../src/application/list-inbox";
 import { ReceiveIncomingMessage } from "../src/application/receive-incoming-message";
-import { SendReply } from "../src/application/send-reply";
+import { SendImageReply, SendReply } from "../src/application/send-reply";
 import { Classification } from "../src/domain/classification";
+import { DomainError } from "../src/domain/errors";
 import {
   FailingClassifier,
   FixedClock,
@@ -106,6 +107,46 @@ describe("SendReply", () => {
     const saved = await repo.findById(conv!.id);
     expect(saved?.status).toBe("replied");
     expect(saved?.messages.at(-1)?.text).toBe("Dạ shop lên đơn cho bạn nhé");
+  });
+});
+
+describe("SendImageReply", () => {
+  const image = { bytes: new Uint8Array([1, 2, 3]), mimeType: "image/jpeg" };
+
+  it("sends a photo through the channel and shows it in the conversation", async () => {
+    await new ReceiveIncomingMessage(repo, new StubClassifier(), clock, ids).execute(incoming());
+    const [conv] = await repo.list();
+    const sent: unknown[] = [];
+    const gateway = {
+      send: async () => ({ externalMessageId: "x" }),
+      sendImage: async (i: unknown) => {
+        sent.push(i);
+        return { externalMessageId: "img-1", url: "https://cdn.example.com/sent.jpg" };
+      },
+    };
+    await new SendImageReply(repo, gateway, clock, ids).execute({
+      conversationId: conv!.id,
+      image,
+    });
+    expect(sent).toEqual([{ channel: "messenger", recipientExternalId: "psid-1", image }]);
+    const last = (await repo.findById(conv!.id))?.messages.at(-1);
+    expect(last).toMatchObject({
+      id: "img-1",
+      direction: "outbound",
+      text: "[Hình ảnh]",
+      attachments: [{ type: "image", url: "https://cdn.example.com/sent.jpg" }],
+    });
+  });
+
+  it("refuses channels that cannot send photos", async () => {
+    await new ReceiveIncomingMessage(repo, new StubClassifier(), clock, ids).execute(incoming());
+    const [conv] = await repo.list();
+    await expect(
+      new SendImageReply(repo, new RecordingGateway(), clock, ids).execute({
+        conversationId: conv!.id,
+        image,
+      }),
+    ).rejects.toThrow(DomainError);
   });
 });
 

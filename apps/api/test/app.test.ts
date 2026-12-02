@@ -115,6 +115,49 @@ describe("API", () => {
     expect(gateway.sent).toHaveLength(1);
   });
 
+  it("sends a photo to the customer (multipart upload)", async () => {
+    const { app, gateway } = makeApp();
+    await app.request(
+      "/api/webhooks/zalo",
+      json({
+        event_name: "user_send_text",
+        sender: { id: "Z1" },
+        message: { msg_id: "z-1", text: "Cho xem ảnh" },
+        timestamp: Date.now(),
+      }),
+    );
+    const inbox = (await (await app.request("/api/conversations")).json()) as {
+      conversations: { id: string }[];
+    };
+    const id = inbox.conversations[0]?.id;
+    const form = new FormData();
+    form.set("file", new Blob([new Uint8Array([255, 216, 255])], { type: "image/jpeg" }), "a.jpg");
+    const res = await app.request(`/api/conversations/${id}/image`, { method: "POST", body: form });
+    expect(res.status).toBe(200);
+    expect(gateway.images).toHaveLength(1);
+    expect(gateway.images[0]?.image.mimeType).toBe("image/jpeg");
+    const body = (await res.json()) as { messages: { attachments?: unknown[] }[] };
+    expect(body.messages.at(-1)?.attachments).toHaveLength(1);
+  });
+
+  it("rejects non-images and files over 4 MB", async () => {
+    const { app } = makeApp();
+    const bad = new FormData();
+    bad.set("file", new Blob(["x"], { type: "text/plain" }), "a.txt");
+    expect(
+      (await app.request("/api/conversations/c1/image", { method: "POST", body: bad })).status,
+    ).toBe(400);
+    const big = new FormData();
+    big.set(
+      "file",
+      new Blob([new Uint8Array(4 * 1024 * 1024 + 1)], { type: "image/jpeg" }),
+      "b.jpg",
+    );
+    expect(
+      (await app.request("/api/conversations/c1/image", { method: "POST", body: big })).status,
+    ).toBe(413);
+  });
+
   it("rate limits AI endpoints per client", async () => {
     const { app } = makeApp({ rateLimitPerMinute: 2 });
     const call = () =>

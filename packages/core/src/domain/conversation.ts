@@ -193,11 +193,13 @@ export class Conversation {
       throw new DomainError("Cannot reply to an archived conversation");
     const text = msg.text.trim();
     if (!text) throw new DomainError("Reply text must not be empty");
+    const attachments = cleanAttachments(msg.attachments);
     this._messages.push({
       id: msg.id,
       direction: "outbound",
       text,
       sentAt: msg.sentAt,
+      ...(attachments.length ? { attachments } : {}),
       ...(by ? { sentBy: "bot" as const } : {}),
       ...(by?.faqId ? { faqId: by.faqId } : {}),
     });

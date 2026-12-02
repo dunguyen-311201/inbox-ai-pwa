@@ -216,6 +216,58 @@ export class MessengerGateway implements Pick<ChannelGateway, "send"> {
     }
     return { externalMessageId: json.message_id ?? "" };
   }
+
+  /**
+   * Sends a photo by uploading it with the message (multipart), so no file hosting is needed.
+   * Then looks up the CDN URL Meta assigned, so the inbox can show the sent photo.
+   */
+  async sendImage({
+    recipientExternalId,
+    image,
+  }: {
+    recipientExternalId: string;
+    image: { bytes: Uint8Array; mimeType: string };
+  }): Promise<{ externalMessageId: string; url?: string }> {
+    const form = new FormData();
+    form.set("recipient", JSON.stringify({ id: recipientExternalId }));
+    form.set("messaging_type", "RESPONSE");
+    form.set(
+      "message",
+      JSON.stringify({ attachment: { type: "image", payload: { is_reusable: false } } }),
+    );
+    const ext = image.mimeType.split("/")[1] ?? "jpg";
+    form.set(
+      "filedata",
+      new Blob([image.bytes as BlobPart], { type: image.mimeType }),
+      `photo.${ext}`,
+    );
+    const res = await this.fetchImpl(`${GRAPH}/${this.graphVersion}/me/messages`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${this.pageAccessToken}` },
+      body: form,
+    });
+    const json = (await res.json().catch(() => ({}))) as GraphError & { message_id?: string };
+    if (!res.ok || json.error || !json.message_id) {
+      throw new Error(`Messenger send failed: ${json.error?.message ?? res.status}`);
+    }
+    const url = await this.attachmentUrl(json.message_id);
+    return { externalMessageId: json.message_id, ...(url ? { url } : {}) };
+  }
+
+  private async attachmentUrl(messageId: string): Promise<string | undefined> {
+    try {
+      const res = await this.fetchImpl(
+        `${GRAPH}/${this.graphVersion}/${encodeURIComponent(messageId)}?fields=attachments`,
+        { headers: { authorization: `Bearer ${this.pageAccessToken}` } },
+      );
+      const j = (await res.json().catch(() => ({}))) as GraphError & {
+        attachments?: { data?: { image_data?: { url?: string } }[] };
+      };
+      return res.ok && !j.error ? j.attachments?.data?.[0]?.image_data?.url : undefined;
+    } catch {
+      return undefined;
+    }
+  }
 }
 
 /** Page-level Messenger setup (Messenger Profile API). */

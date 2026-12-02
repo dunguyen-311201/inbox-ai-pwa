@@ -54,6 +54,13 @@ export const Icon = {
       <path d="M6 6l12 12M18 6L6 18" />
     </svg>
   ),
+  Image: () => (
+    <svg {...base}>
+      <rect x="3" y="5" width="18" height="14" rx="2" />
+      <circle cx="9" cy="10" r="1.6" />
+      <path d="M21 16l-5-5-8 8" />
+    </svg>
+  ),
   Smile: () => (
     <svg {...base}>
       <circle cx="12" cy="12" r="9" />

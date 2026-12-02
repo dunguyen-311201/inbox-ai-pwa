@@ -207,6 +207,44 @@ describe("MessengerGateway", () => {
     expect(fetchImpl).toHaveBeenCalledOnce();
   });
 
+  it("uploads a photo as multipart and looks up its URL for the inbox", async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    const fetchImpl = vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push({ url, init });
+      return calls.length === 1
+        ? ok({ recipient_id: "P1", message_id: "mid.img" })
+        : ok({
+            attachments: { data: [{ image_data: { url: "https://scontent.fbcdn.net/x.jpg" } }] },
+          });
+    });
+    const gw = new MessengerGateway("PAGE", fetchImpl as unknown as typeof fetch);
+    const out = await gw.sendImage({
+      recipientExternalId: "P1",
+      image: { bytes: new Uint8Array([255, 216, 255]), mimeType: "image/jpeg" },
+    });
+    expect(out).toEqual({ externalMessageId: "mid.img", url: "https://scontent.fbcdn.net/x.jpg" });
+    const form = calls[0]?.init?.body as FormData;
+    expect(form).toBeInstanceOf(FormData);
+    expect(JSON.parse(String(form.get("recipient")))).toEqual({ id: "P1" });
+    expect(JSON.parse(String(form.get("message")))).toEqual({
+      attachment: { type: "image", payload: { is_reusable: false } },
+    });
+    expect((form.get("filedata") as Blob).type).toBe("image/jpeg");
+    expect(calls[1]?.url).toContain("/mid.img?fields=attachments");
+  });
+
+  it("still reports the sent photo when its URL cannot be looked up", async () => {
+    let n = 0;
+    const fetchImpl = vi.fn(async () =>
+      ++n === 1 ? ok({ message_id: "mid.2" }) : ok({ error: { message: "nope" } }, 400),
+    );
+    const out = await new MessengerGateway("PAGE", fetchImpl).sendImage({
+      recipientExternalId: "P1",
+      image: { bytes: new Uint8Array([1]), mimeType: "image/png" },
+    });
+    expect(out).toEqual({ externalMessageId: "mid.2" });
+  });
+
   it("surfaces Graph API error messages", async () => {
     const gw = new MessengerGateway(
       "T",

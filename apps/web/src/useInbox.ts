@@ -6,6 +6,7 @@ import {
   type InboxStats,
 } from "@inbox/core";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { compressImage } from "./services/compress-image";
 import { type Container, createContainer, seedIfEmpty } from "./services/container";
 import type { Settings } from "./services/settings";
 
@@ -137,6 +138,15 @@ export function useInbox(settings: Settings) {
       run("suggest", () => container.suggest.execute({ conversationId: id })),
     send: (id: string, text: string) =>
       run("send", () => container.reply.execute({ conversationId: id, text })),
+    /** Undefined when photos cannot be sent (demo mode). */
+    sendImage: container.replyImage
+      ? (id: string, file: File) =>
+          run("send", async () => {
+            const image = await compressImage(file);
+            const sent = await container.replyImage?.(id, image);
+            if (!sent) throw new Error("Hội thoại demo không gửi được ảnh.");
+          })
+      : undefined,
     sendAndNext: (id: string, text: string) =>
       run("send", async () => {
         await container.reply.execute({ conversationId: id, text });
