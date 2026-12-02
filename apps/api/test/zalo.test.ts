@@ -1,0 +1,180 @@
+import { createHash } from "node:crypto";
+import {
+  InMemoryOAuthStateStore,
+  InMemoryZaloTokenStore,
+  MockChannelGateway,
+  RuleBasedClassifier,
+  TemplateReplySuggester,
+  ZaloOAuth,
+  ZaloTokenManager,
+} from "@inbox/adapters";
+import { describe, expect, it, vi } from "vitest";
+import { createApp } from "../src/app";
+import { depsFromEnv } from "../src/config";
+
+const APP_ID = "APP";
+const SECRET = "OA_SECRET";
+
+function makeApp(zalo: Parameters<typeof createApp>[0]["zalo"]) {
+  return createApp({
+    classifier: new RuleBasedClassifier(),
+    suggester: new TemplateReplySuggester(),
+    gateway: new MockChannelGateway(),
+    aiEnabled: false,
+    model: "rule-based",
+    rateLimitPerMinute: 1000,
+    zalo,
+  });
+}
+
+const event = (over: Record<string, unknown> = {}) =>
+  JSON.stringify({
+    app_id: APP_ID,
+    event_name: "user_send_text",
+    sender: { id: "U1" },
+    recipient: { id: "OA1" },
+    message: { msg_id: "z-1", text: "Cho mình đặt 1 áo" },
+    timestamp: "1764579600000",
+    ...over,
+  });
+
+const sign = (raw: string, ts = "1764579600000") =>
+  `mac=${createHash("sha256").update(`${APP_ID}${raw}${ts}${SECRET}`).digest("hex")}`;
+
+const post = (raw: string, signature?: string) => ({
+  method: "POST",
+  headers: {
+    "content-type": "application/json",
+    ...(signature ? { "x-zevent-signature": signature } : {}),
+  },
+  body: raw,
+});
+
+describe("Zalo OA webhook security", () => {
+  it("rejects unsigned or tampered events when the OA secret key is configured", async () => {
+    const app = makeApp({ appId: APP_ID, oaSecretKey: SECRET });
+    const raw = event();
+    expect((await app.request("/api/webhooks/zalo", post(raw))).status).toBe(401);
+    expect(
+      (
+        await app.request(
+          "/api/webhooks/zalo",
+          post(event({ message: { msg_id: "x", text: "hack" } }), sign(raw)),
+        )
+      ).status,
+    ).toBe(401);
+    const res = await app.request("/api/webhooks/zalo", post(raw, sign(raw)));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ received: 1 });
+  });
+
+  it("ignores events addressed to another app", async () => {
+    const app = makeApp({ appId: APP_ID, oaSecretKey: SECRET });
+    const raw = event({ app_id: "OTHER" });
+    const res = await app.request("/api/webhooks/zalo", post(raw, sign(raw)));
+    expect(await res.json()).toEqual({ received: 0 });
+  });
+
+  it("returns 400 for a non-JSON body", async () => {
+    const app = makeApp(undefined);
+    expect((await app.request("/api/webhooks/zalo", post("not json"))).status).toBe(400);
+  });
+
+  it("uses the Zalo profile for the customer's name on a new conversation", async () => {
+    const app = makeApp({
+      appId: APP_ID,
+      profiles: { lookup: async () => ({ displayName: "Lan Anh", avatarUrl: "a.jpg" }) },
+    });
+    await app.request("/api/webhooks/zalo", post(event()));
+    const inbox = (await (await app.request("/api/conversations")).json()) as {
+      conversations: { customer: { displayName: string; avatarUrl?: string } }[];
+    };
+    expect(inbox.conversations[0]?.customer).toMatchObject({
+      displayName: "Lan Anh",
+      avatarUrl: "a.jpg",
+    });
+  });
+});
+
+describe("Zalo OA connect (OAuth v4 + PKCE)", () => {
+  const setup = () => {
+    const store = new InMemoryZaloTokenStore();
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ access_token: "A", refresh_token: "R", expires_in: "90000" }),
+        ),
+    );
+    const tokens = new ZaloTokenManager({ appId: APP_ID, appSecret: "S", store, fetchImpl });
+    const oauth = new ZaloOAuth({
+      appId: APP_ID,
+      tokens,
+      states: new InMemoryOAuthStateStore(),
+      expectedOaId: "OA1",
+    });
+    return { app: makeApp({ appId: APP_ID, tokens, oauth }), store };
+  };
+
+  it("redirects to Zalo with a callback on this host, then stores tokens on callback", async () => {
+    const { app, store } = setup();
+    const res = await app.request("/api/zalo/connect", {
+      headers: { "x-forwarded-proto": "https", "x-forwarded-host": "shop.vercel.app" },
+    });
+    expect(res.status).toBe(302);
+    const to = new URL(res.headers.get("location") ?? "");
+    expect(to.host).toBe("oauth.zaloapp.com");
+    expect(to.searchParams.get("redirect_uri")).toBe(
+      "https://shop.vercel.app/api/zalo/oauth/callback",
+    );
+    const state = to.searchParams.get("state");
+    const cb = await app.request(`/api/zalo/oauth/callback?code=C&oa_id=OA1&state=${state}`);
+    expect(cb.status).toBe(200);
+    expect(await cb.text()).toContain("Đã kết nối");
+    expect((await store.get())?.accessToken).toBe("A");
+
+    const health = (await (await app.request("/api/health")).json()) as {
+      channels: { zalo: string };
+    };
+    expect(health.channels.zalo).toBe("connected");
+  });
+
+  it("rejects a callback with an unknown state", async () => {
+    const { app } = setup();
+    const cb = await app.request("/api/zalo/oauth/callback?code=C&oa_id=OA1&state=forged");
+    expect(cb.status).toBe(400);
+  });
+
+  it("is 404 when Zalo OAuth is not configured", async () => {
+    expect((await makeApp(undefined).request("/api/zalo/connect")).status).toBe(404);
+  });
+});
+
+describe("depsFromEnv Zalo + Redis wiring", () => {
+  it("keeps Zalo off without env", async () => {
+    const d = depsFromEnv({});
+    expect(d.zalo).toBeUndefined();
+    expect(d.inbox).toBe("memory");
+  });
+
+  it("wires Zalo token manager, OAuth and webhook secret from env", async () => {
+    const d = depsFromEnv({
+      ZALO_APP_ID: "APP",
+      ZALO_APP_SECRET: "S",
+      ZALO_OA_SECRET_KEY: "K",
+      ZALO_OA_ACCESS_TOKEN: "ENV_TOKEN",
+    });
+    expect(d.zalo?.appId).toBe("APP");
+    expect(d.zalo?.oaSecretKey).toBe("K");
+    expect(d.zalo?.oauth).toBeDefined();
+    expect(await d.zalo?.tokens?.getAccessToken()).toBe("ENV_TOKEN");
+  });
+
+  it("uses Upstash Redis for the inbox when its REST env vars exist (Vercel KV names too)", () => {
+    expect(
+      depsFromEnv({ UPSTASH_REDIS_REST_URL: "https://x", UPSTASH_REDIS_REST_TOKEN: "t" }).inbox,
+    ).toBe("redis");
+    expect(depsFromEnv({ KV_REST_API_URL: "https://x", KV_REST_API_TOKEN: "t" }).inbox).toBe(
+      "redis",
+    );
+  });
+});

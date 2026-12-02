@@ -2,11 +2,21 @@ import {
   CompositeChannelGateway,
   FallbackClassifier,
   FallbackSuggester,
+  InMemoryOAuthStateStore,
+  InMemoryZaloTokenStore,
   MessengerGateway,
   MockChannelGateway,
+  RedisConversationRepository,
+  type RedisLike,
+  RedisOAuthStateStore,
+  RedisZaloTokenStore,
   RuleBasedClassifier,
   TemplateReplySuggester,
+  UpstashRestRedis,
   ZaloGateway,
+  ZaloOAuth,
+  ZaloProfileClient,
+  ZaloTokenManager,
 } from "@inbox/adapters";
 import {
   ClaudeMessageClassifier,
@@ -23,7 +33,7 @@ import {
   OpenAiJsonClient,
 } from "@inbox/adapters/llm";
 import type { MessageClassifier, ReplySuggester } from "@inbox/core";
-import type { AppDeps } from "./app";
+import type { AppDeps, ZaloDeps } from "./app";
 
 export const AI_PROVIDERS = ["claude", "gemini", "openai"] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number] | "none";
@@ -96,6 +106,49 @@ function wireAi(env: Env): AiWiring {
   }
 }
 
+/** Upstash Redis REST (Vercel Marketplace sets KV_REST_API_* or UPSTASH_REDIS_REST_*). ADR-0014. */
+function wireRedis(env: Env): RedisLike | undefined {
+  const url = (env.UPSTASH_REDIS_REST_URL ?? env.KV_REST_API_URL)?.trim();
+  const token = (env.UPSTASH_REDIS_REST_TOKEN ?? env.KV_REST_API_TOKEN)?.trim();
+  return url && token ? new UpstashRestRedis({ url, token }) : undefined;
+}
+
+/** Zalo OA: token manager (auto refresh), OAuth connect, profile lookup, webhook signature. */
+function wireZalo(env: Env, redis: RedisLike | undefined): ZaloDeps | undefined {
+  const appId = env.ZALO_APP_ID?.trim();
+  if (!appId) return undefined;
+  const appSecret = env.ZALO_APP_SECRET?.trim() ?? "";
+  const tokens = new ZaloTokenManager({
+    appId,
+    appSecret,
+    store: redis ? new RedisZaloTokenStore(redis) : new InMemoryZaloTokenStore(),
+    seed: {
+      accessToken: env.ZALO_OA_ACCESS_TOKEN?.trim() ?? "",
+      refreshToken: env.ZALO_OA_REFRESH_TOKEN?.trim() ?? "",
+    },
+  });
+  const oaId = env.ZALO_OA_ID?.trim();
+  const redirectUri = env.ZALO_REDIRECT_URI?.trim();
+  const oaSecretKey = env.ZALO_OA_SECRET_KEY?.trim();
+  return {
+    appId,
+    tokens,
+    profiles: new ZaloProfileClient(tokens),
+    ...(oaSecretKey ? { oaSecretKey } : {}),
+    ...(redirectUri ? { redirectUri } : {}),
+    ...(appSecret
+      ? {
+          oauth: new ZaloOAuth({
+            appId,
+            tokens,
+            states: redis ? new RedisOAuthStateStore(redis) : new InMemoryOAuthStateStore(),
+            ...(oaId ? { expectedOaId: oaId } : {}),
+          }),
+        }
+      : {}),
+  };
+}
+
 /** Composition root: wires adapters from environment variables. */
 export function depsFromEnv(env: Env = process.env): AppDeps {
   const ai = wireAi(env);
@@ -103,6 +156,13 @@ export function depsFromEnv(env: Env = process.env): AppDeps {
     console.warn(`[${ai.provider}] falling back:`, (err as Error)?.message);
   const rules = new RuleBasedClassifier();
   const templates = new TemplateReplySuggester();
+  const redis = wireRedis(env);
+  const zalo = wireZalo(env, redis);
+  const zaloGateway = zalo?.tokens
+    ? new ZaloGateway(zalo.tokens)
+    : env.ZALO_OA_ACCESS_TOKEN
+      ? new ZaloGateway(env.ZALO_OA_ACCESS_TOKEN)
+      : undefined;
 
   return {
     aiEnabled: ai.provider !== "none",
@@ -115,7 +175,7 @@ export function depsFromEnv(env: Env = process.env): AppDeps {
         ...(env.MESSENGER_PAGE_ACCESS_TOKEN
           ? { messenger: new MessengerGateway(env.MESSENGER_PAGE_ACCESS_TOKEN) }
           : {}),
-        ...(env.ZALO_OA_ACCESS_TOKEN ? { zalo: new ZaloGateway(env.ZALO_OA_ACCESS_TOKEN) } : {}),
+        ...(zaloGateway ? { zalo: zaloGateway } : {}),
       },
       new MockChannelGateway(),
     ),
@@ -126,5 +186,8 @@ export function depsFromEnv(env: Env = process.env): AppDeps {
       .filter(Boolean),
     rateLimitPerMinute: Number(env.RATE_LIMIT_PER_MINUTE ?? 30),
     ...(env.BUSINESS_CONTEXT ? { businessContext: env.BUSINESS_CONTEXT } : {}),
+    ...(redis ? { repo: new RedisConversationRepository(redis) } : {}),
+    inbox: redis ? "redis" : "memory",
+    ...(zalo ? { zalo } : {}),
   };
 }

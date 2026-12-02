@@ -11,6 +11,7 @@ import {
   TemplateReplySuggester,
 } from "@inbox/adapters";
 import {
+  type Conversation,
   type ConversationRepository,
   GenerateReplySuggestions,
   GetInboxStats,
@@ -21,13 +22,16 @@ import {
   SendReply,
 } from "@inbox/core";
 import { HttpClassifier, HttpSuggester } from "./http-adapters";
+import { ServerInbox } from "./server-inbox";
 import type { Settings } from "./settings";
 
 export interface Container {
   repo: ConversationRepository & { clear(): void };
   receive: ReceiveIncomingMessage;
   suggest: GenerateReplySuggestions;
-  reply: SendReply;
+  reply: { execute(input: { conversationId: string; text: string }): Promise<Conversation> };
+  /** Pulls conversations from the server inbox (server mode); returns how many changed. */
+  sync: () => Promise<number>;
   list: ListInbox;
   stats: GetInboxStats;
   aiLabel: string;
@@ -91,11 +95,20 @@ export function createContainer(
   const repo = new KeyValueConversationRepository(store);
   const clock = new SystemClock();
   const ids = new RandomIds();
+  const localReply = new SendReply(repo, new MockChannelGateway(), clock, ids);
+  const server = settings.mode === "server" ? new ServerInbox(settings.apiBaseUrl, repo) : null;
   return {
     repo,
     receive: new ReceiveIncomingMessage(repo, classifier, clock, ids),
     suggest: new GenerateReplySuggestions(repo, suggester, settings.businessContext || undefined),
-    reply: new SendReply(repo, new MockChannelGateway(), clock, ids),
+    // Server-owned conversations (Zalo…) are sent through the API; demo data stays local.
+    reply: server
+      ? {
+          execute: async (i) =>
+            (await server.reply(i.conversationId, i.text)) ?? localReply.execute(i),
+        }
+      : localReply,
+    sync: server ? () => server.sync().catch(() => 0) : async () => 0,
     list: new ListInbox(repo),
     stats: new GetInboxStats(repo),
     aiLabel,

@@ -45,15 +45,33 @@ Bật integration Doppler → Vercel / Railway / GitHub Actions để không ph�
 2. Webhook URL: `https://<domain>/api/webhooks/messenger`, verify token = `MESSENGER_VERIFY_TOKEN`,
    subscribe `messages`.
 3. Tạo Page Access Token → `MESSENGER_PAGE_ACCESS_TOKEN`. Xin quyền `pages_messaging` qua App Review.
-### Zalo OA
-1. OA đã xác thực → developers.zalo.me tạo app, liên kết OA, cấp quyền gửi tin.
-2. Webhook: `https://<domain>/api/webhooks/zalo`, bật sự kiện `user_send_text`.
-3. Lấy OA access token (refresh định kỳ — GĐ2 thêm job refresh) → `ZALO_OA_ACCESS_TOKEN`.
+### Zalo OA (ADR-0014)
+Chỉ Zalo **Official Account** có API, tài khoản Zalo cá nhân thì không.
+1. **Redis:** Vercel → Storage → Marketplace → **Upstash Redis** → Connect vào project
+   (tự thêm `KV_REST_API_URL`, `KV_REST_API_TOKEN`). Không có Redis thì tin nhắn và token mất khi function khởi động lại.
+2. **OA:** tạo tại oa.zalo.me. Gửi tin tư vấn cần OA đã xác thực hoặc có gói dịch vụ phù hợp.
+3. **App:** developers.zalo.me → Tạo ứng dụng → lấy **App ID**, **Khóa bí mật** (App Secret).
+   Mục **Official Account** → liên kết OA, đặt **Callback URL** = `https://<domain>/api/zalo/oauth/callback`.
+4. **Xác thực domain:** trong mục xác thực domain của app, chọn thẻ meta, copy giá trị `content` vào
+   `ZALO_SITE_VERIFICATION` trên Vercel, redeploy, rồi bấm Xác thực.
+5. **Biến môi trường** (Vercel → Settings → Environment Variables): `ZALO_APP_ID`, `ZALO_APP_SECRET`,
+   tuỳ chọn `ZALO_OA_ID`. Redeploy.
+6. **Kết nối OA:** mở `https://<domain>/api/zalo/connect`, đăng nhập Zalo admin của OA, bấm cho phép.
+   Thấy "Đã kết nối Zalo OA" là xong. `/api/health` sẽ báo `channels.zalo = "connected"`.
+   (Cách khác: lấy access + refresh token ở API Explorer → `ZALO_OA_ACCESS_TOKEN`, `ZALO_OA_REFRESH_TOKEN`.)
+7. **Webhook:** mục Webhook của app → URL `https://<domain>/api/webhooks/zalo`, bật sự kiện
+   *Người dùng gửi tin nhắn* (text, ảnh, sticker, file…). Copy **OA Secret Key** ở trang này vào
+   `ZALO_OA_SECRET_KEY`, redeploy. Từ đây sự kiện không có chữ ký đúng sẽ bị từ chối.
+8. Nhắn thử vào OA bằng Zalo → tin hiện trong app (chế độ "server", tự làm mới mỗi 15 giây) → trả lời gửi qua OA.
+
+Token tự refresh trước khi hết hạn và lưu vào Redis. Refresh token sống khoảng 3 tháng; nếu bỏ không dùng lâu
+hơn thế thì mở lại `/api/zalo/connect`. Zalo chỉ cho OA trả lời tin tư vấn trong một khoảng thời gian sau tin
+cuối của khách; ngoài khoảng đó API trả lỗi và app hiện thông báo lỗi.
 ### TikTok
 Không có API DM công khai. Lựa chọn: (a) đăng ký TikTok Shop Partner (Customer Service API) khi đủ điều kiện,
 (b) công cụ trung gian đã được TikTok cho phép đẩy tin về `/api/webhooks/tiktok` theo định dạng relay (ADR-0005).
 
-> Lưu ý: ở GĐ1 inbox phía server lưu trong bộ nhớ function nên webhook chỉ để thử nghiệm; GĐ2 cần Postgres/Redis.
+> Lưu ý: không có Redis thì inbox phía server lưu trong bộ nhớ function, chỉ để thử nghiệm.
 
 ## 5. Biến môi trường
 | Biến | Bắt buộc | Mặc định | Mô tả |
@@ -70,5 +88,11 @@ Không có API DM công khai. Lựa chọn: (a) đăng ký TikTok Shop Partner (
 | `RATE_LIMIT_PER_MINUTE` | Không | 30 | Giới hạn gọi AI / IP / phút |
 | `CORS_ORIGINS` | Không | (mọi origin) | Danh sách origin, cách nhau dấu phẩy |
 | `MESSENGER_VERIFY_TOKEN` / `MESSENGER_PAGE_ACCESS_TOKEN` | GĐ2 | – | Messenger |
-| `ZALO_OA_ACCESS_TOKEN` | GĐ2 | – | Zalo OA |
+| `KV_REST_API_URL` / `KV_REST_API_TOKEN` | Khi nối kênh thật | – | Upstash Redis (hoặc `UPSTASH_REDIS_REST_URL` / `_TOKEN`) |
+| `ZALO_APP_ID` / `ZALO_APP_SECRET` | Zalo | – | App trên developers.zalo.me |
+| `ZALO_OA_SECRET_KEY` | Zalo (nên có) | – | Khoá ký webhook (trang Webhook của app) |
+| `ZALO_OA_ID` | Không | – | Chỉ cho phép kết nối đúng OA này |
+| `ZALO_OA_ACCESS_TOKEN` / `ZALO_OA_REFRESH_TOKEN` | Không | – | Token khởi đầu (thay cho `/api/zalo/connect`) |
+| `ZALO_REDIRECT_URI` | Không | `https://<host>/api/zalo/oauth/callback` | Ghi đè callback OAuth |
+| `ZALO_SITE_VERIFICATION` | Không | – | Giá trị thẻ meta xác thực domain Zalo (lúc build) |
 | `PORT` | Không | 8787 | Server Node/Docker |

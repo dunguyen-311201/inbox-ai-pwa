@@ -21,11 +21,11 @@ export function App() {
   const [showSettings, setShowSettings] = useState(false);
   const inbox = useInbox(settings);
 
-  // First run: if the deployed API has a Claude key, switch to server mode automatically.
+  // First run: if the deployed API has an AI key or a real inbox (Zalo…), switch to server mode.
   useEffect(() => {
     detectServer(settings.apiBaseUrl).then((h) => {
       setServerAi(h ? h.ai : null);
-      if (h?.ai && !loadSettings()) {
+      if ((h?.ai || h?.inbox === "redis") && !loadSettings()) {
         const next = { ...settings, mode: "server" as const };
         setSettings(next);
         saveSettings(next);
