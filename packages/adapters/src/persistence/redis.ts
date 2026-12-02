@@ -1,0 +1,103 @@
+import {
+  type Channel,
+  Conversation,
+  type ConversationRepository,
+  type ConversationSnapshot,
+} from "@inbox/core";
+import type { OAuthStateStore, ZaloTokenStore, ZaloTokens } from "../channels/zalo";
+
+/** The tiny slice of Redis the adapters need: send one command, get its result. */
+export interface RedisLike {
+  cmd<T = unknown>(...args: (string | number)[]): Promise<T>;
+}
+
+/**
+ * Upstash Redis over its REST API (plain fetch, no SDK): works in Vercel functions without
+ * keeping TCP connections. https://upstash.com/docs/redis/features/restapi
+ */
+export class UpstashRestRedis implements RedisLike {
+  private readonly url: string;
+  private readonly fetchImpl: typeof fetch;
+  constructor(opts: { url: string; token: string; fetchImpl?: typeof fetch }) {
+    this.url = opts.url.replace(/\/+$/, "");
+    this.token = opts.token;
+    this.fetchImpl = opts.fetchImpl ?? ((...a) => fetch(...a));
+  }
+  private readonly token: string;
+
+  async cmd<T = unknown>(...args: (string | number)[]): Promise<T> {
+    const res = await this.fetchImpl(this.url, {
+      method: "POST",
+      headers: { authorization: `Bearer ${this.token}`, "content-type": "application/json" },
+      body: JSON.stringify(args.map(String)),
+    });
+    const json = (await res.json().catch(() => ({}))) as { result?: T; error?: string };
+    if (!res.ok || json.error)
+      throw new Error(`Redis ${args[0]} failed: ${json.error ?? res.status}`);
+    return json.result as T;
+  }
+}
+
+/** Conversation aggregate snapshots in a Redis hash + a channel/customer index (ADR-0014). */
+export class RedisConversationRepository implements ConversationRepository {
+  constructor(
+    private readonly redis: RedisLike,
+    private readonly prefix = "inbox:",
+  ) {}
+
+  private get hash() {
+    return `${this.prefix}conversations`;
+  }
+  private index(channel: Channel, externalId: string) {
+    return `${this.prefix}by-customer:${channel}:${externalId}`;
+  }
+  private parse(raw: string | null) {
+    return raw ? Conversation.fromSnapshot(JSON.parse(raw) as ConversationSnapshot) : null;
+  }
+
+  async findById(id: string) {
+    return this.parse(await this.redis.cmd<string | null>("HGET", this.hash, id));
+  }
+
+  async findByChannelCustomer(channel: Channel, externalId: string) {
+    const id = await this.redis.cmd<string | null>("GET", this.index(channel, externalId));
+    return id ? this.findById(id) : null;
+  }
+
+  async save(c: Conversation) {
+    await this.redis.cmd("HSET", this.hash, c.id, JSON.stringify(c.toSnapshot()));
+    await this.redis.cmd("SET", this.index(c.channel, c.customer.externalId), c.id);
+  }
+
+  async list() {
+    const all = (await this.redis.cmd<string[] | null>("HVALS", this.hash)) ?? [];
+    return all.map((raw) => Conversation.fromSnapshot(JSON.parse(raw) as ConversationSnapshot));
+  }
+}
+
+export class RedisZaloTokenStore implements ZaloTokenStore {
+  constructor(
+    private readonly redis: RedisLike,
+    private readonly key = "zalo:oa:tokens",
+  ) {}
+  async get() {
+    const raw = await this.redis.cmd<string | null>("GET", this.key);
+    return raw ? (JSON.parse(raw) as ZaloTokens) : null;
+  }
+  async set(tokens: ZaloTokens) {
+    await this.redis.cmd("SET", this.key, JSON.stringify(tokens));
+  }
+}
+
+export class RedisOAuthStateStore implements OAuthStateStore {
+  constructor(
+    private readonly redis: RedisLike,
+    private readonly ttlSeconds = 600,
+  ) {}
+  async put(state: string, verifier: string) {
+    await this.redis.cmd("SET", `zalo:oauth:${state}`, verifier, "EX", this.ttlSeconds);
+  }
+  async take(state: string) {
+    return this.redis.cmd<string | null>("GETDEL", `zalo:oauth:${state}`);
+  }
+}

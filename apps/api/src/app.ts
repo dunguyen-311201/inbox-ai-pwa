@@ -5,6 +5,9 @@ import {
   parseZaloWebhook,
   RandomIds,
   SystemClock,
+  verifyZaloSignature,
+  type ZaloAccessTokenProvider,
+  type ZaloOAuth,
 } from "@inbox/adapters";
 import {
   CATEGORIES,
@@ -13,6 +16,7 @@ import {
   Classification,
   type Conversation,
   type ConversationRepository,
+  type Customer,
   GenerateReplySuggestions,
   type IncomingMessage,
   ListInbox,
@@ -29,6 +33,17 @@ import { cors } from "hono/cors";
 import { z } from "zod";
 import { createRateLimiter } from "./rate-limit";
 
+export interface ZaloDeps {
+  appId: string;
+  /** "OA Secret Key" from the app's Webhook page; when set, unsigned events are rejected. */
+  oaSecretKey?: string;
+  tokens?: ZaloAccessTokenProvider & { status(): Promise<"connected" | "needs_auth"> };
+  oauth?: ZaloOAuth;
+  /** Fixed callback URL (must match the app's OA callback URL); defaults to this host. */
+  redirectUri?: string;
+  profiles?: { lookup(userId: string): Promise<Omit<Customer, "externalId"> | null> };
+}
+
 export interface AppDeps {
   classifier: MessageClassifier;
   suggester: ReplySuggester;
@@ -42,6 +57,9 @@ export interface AppDeps {
   corsOrigins?: string[];
   rateLimitPerMinute?: number;
   businessContext?: string;
+  zalo?: ZaloDeps;
+  /** Where server-side conversations live: "redis" survives cold starts, "memory" does not. */
+  inbox?: "redis" | "memory";
 }
 
 const MessageDto = z.object({
@@ -117,8 +135,20 @@ export function createApp(deps: AppDeps) {
   app.use("/classify", aiGuard);
   app.use("/suggest", aiGuard);
 
-  app.get("/health", (c) =>
-    c.json({ ok: true, ai: deps.aiEnabled, provider: deps.provider ?? "none", model: deps.model }),
+  const zaloStatus = async () => {
+    if (!deps.zalo) return "off";
+    return deps.zalo.tokens ? deps.zalo.tokens.status() : "needs_auth";
+  };
+
+  app.get("/health", async (c) =>
+    c.json({
+      ok: true,
+      ai: deps.aiEnabled,
+      provider: deps.provider ?? "none",
+      model: deps.model,
+      inbox: deps.inbox ?? "memory",
+      channels: { zalo: await zaloStatus() },
+    }),
   );
 
   app.post("/classify", async (c) => {
@@ -165,9 +195,73 @@ export function createApp(deps: AppDeps) {
   app.post("/webhooks/messenger", async (c) =>
     c.json({ received: await ingest(parseMessengerWebhook(await c.req.json())) }),
   );
-  app.post("/webhooks/zalo", async (c) =>
-    c.json({ received: await ingest(parseZaloWebhook(await c.req.json())) }),
-  );
+  app.post("/webhooks/zalo", async (c) => {
+    const raw = await c.req.text();
+    let body: { app_id?: unknown; timestamp?: unknown } | null;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      return c.json({ error: "invalid_body" }, 400);
+    }
+    const zalo = deps.zalo;
+    if (zalo?.oaSecretKey) {
+      const valid = await verifyZaloSignature({
+        appId: zalo.appId,
+        oaSecretKey: zalo.oaSecretKey,
+        rawBody: raw,
+        timestamp: String(body?.timestamp ?? ""),
+        signature: c.req.header("x-zevent-signature") ?? "",
+      });
+      if (!valid) return c.json({ error: "invalid_signature" }, 401);
+    }
+    if (zalo && body?.app_id !== undefined && String(body.app_id) !== zalo.appId) {
+      return c.json({ received: 0 });
+    }
+    const messages = parseZaloWebhook(body);
+    if (zalo?.profiles) {
+      for (const m of messages) {
+        if (await repo.findByChannelCustomer("zalo", m.customer.externalId)) continue;
+        const profile = await zalo.profiles.lookup(m.customer.externalId);
+        if (profile) m.customer = { externalId: m.customer.externalId, ...profile };
+      }
+    }
+    return c.json({ received: await ingest(messages) });
+  });
+
+  // ---- Zalo OA connect (OAuth v4 + PKCE) ----
+  const callbackUrl = (c: { req: { url: string; header(n: string): string | undefined } }) => {
+    if (deps.zalo?.redirectUri) return deps.zalo.redirectUri;
+    const url = new URL(c.req.url);
+    const proto =
+      c.req.header("x-forwarded-proto")?.split(",")[0]?.trim() || url.protocol.slice(0, -1);
+    const host = c.req.header("x-forwarded-host")?.split(",")[0]?.trim() || url.host;
+    return `${proto}://${host}/api/zalo/oauth/callback`;
+  };
+
+  app.get("/zalo/connect", async (c) => {
+    const oauth = deps.zalo?.oauth;
+    if (!oauth) return c.json({ error: "zalo_not_configured" }, 404);
+    return c.redirect(await oauth.start(callbackUrl(c)), 302);
+  });
+
+  app.get("/zalo/oauth/callback", async (c) => {
+    const oauth = deps.zalo?.oauth;
+    if (!oauth) return c.json({ error: "zalo_not_configured" }, 404);
+    const result = await oauth.complete({
+      code: c.req.query("code") ?? "",
+      state: c.req.query("state") ?? "",
+      oaId: c.req.query("oa_id") ?? "",
+    });
+    if (!result.ok) {
+      const messages = {
+        invalid_state: "Liên kết hết hạn hoặc không hợp lệ. Hãy mở lại /api/zalo/connect.",
+        wrong_oa: "OA vừa cấp quyền không khớp ZALO_OA_ID đã cấu hình.",
+        already_connected: "Đã có OA được kết nối. Đặt ZALO_OA_ID để kết nối lại.",
+      } as const;
+      return c.text(messages[result.reason], result.reason === "invalid_state" ? 400 : 403);
+    }
+    return c.text("Đã kết nối Zalo OA. Bạn có thể đóng trang này và quay lại Inbox AI.");
+  });
   app.post("/webhooks/tiktok", async (c) =>
     c.json({ received: await ingest(parseTikTokWebhook(await c.req.json())) }),
   );
@@ -190,13 +284,20 @@ export function createApp(deps: AppDeps) {
   app.post("/conversations/:id/reply", async (c) => {
     const body = z
       .object({ text: z.string().trim().min(1).max(1000) })
-      .safeParse(await c.req.json());
+      .safeParse(await c.req.json().catch(() => null));
     if (!body.success) return c.json({ error: "invalid_body" }, 400);
-    const conv = await new SendReply(repo, deps.gateway, clock, ids).execute({
-      conversationId: c.req.param("id"),
-      text: body.data.text,
-    });
-    return c.json(view(conv));
+    try {
+      const conv = await new SendReply(repo, deps.gateway, clock, ids).execute({
+        conversationId: c.req.param("id"),
+        text: body.data.text,
+      });
+      return c.json(view(conv));
+    } catch (err) {
+      if (err instanceof NotFoundError) throw err;
+      // Channel API refused (expired token, 48 h window, quota…): tell the agent why.
+      console.warn("reply failed:", (err as Error)?.message);
+      return c.json({ error: "channel_error", message: (err as Error)?.message ?? "" }, 502);
+    }
   });
 
   return app;

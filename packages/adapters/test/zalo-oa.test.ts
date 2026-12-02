@@ -45,9 +45,7 @@ describe("verifyZaloSignature", () => {
   const appId = "APP";
   const secret = "OA_SECRET";
   const raw = JSON.stringify({ event_name: "user_send_text", timestamp: "1764579600000" });
-  const mac = createHash("sha256")
-    .update(`${appId}${raw}1764579600000${secret}`)
-    .digest("hex");
+  const mac = createHash("sha256").update(`${appId}${raw}1764579600000${secret}`).digest("hex");
 
   it("accepts sha256(appId + body + timestamp + OA secret key), with or without mac= prefix", async () => {
     const base = { appId, oaSecretKey: secret, rawBody: raw, timestamp: "1764579600000" };
@@ -84,7 +82,13 @@ describe("ZaloTokenManager", () => {
       expiresAt: NOW + 3_600_000,
     });
     const fetchImpl = vi.fn();
-    const m = new ZaloTokenManager({ appId: "APP", appSecret: "S", store, fetchImpl, now: () => NOW });
+    const m = new ZaloTokenManager({
+      appId: "APP",
+      appSecret: "S",
+      store,
+      fetchImpl,
+      now: () => NOW,
+    });
     expect(await m.getAccessToken()).toBe("A1");
     expect(fetchImpl).not.toHaveBeenCalled();
   });
@@ -98,7 +102,13 @@ describe("ZaloTokenManager", () => {
     const fetchImpl = vi.fn(async () =>
       ok({ access_token: "A2", refresh_token: "R2", expires_in: "90000" }),
     );
-    const m = new ZaloTokenManager({ appId: "APP", appSecret: "S", store, fetchImpl, now: () => NOW });
+    const m = new ZaloTokenManager({
+      appId: "APP",
+      appSecret: "S",
+      store,
+      fetchImpl,
+      now: () => NOW,
+    });
     const [a, b] = await Promise.all([m.getAccessToken(), m.getAccessToken()]);
     expect(a).toBe("A2");
     expect(b).toBe("A2");
@@ -148,7 +158,9 @@ describe("ZaloTokenManager", () => {
       appId: "APP",
       appSecret: "S",
       store: new InMemoryZaloTokenStore({ accessToken: "", refreshToken: "R", expiresAt: 0 }),
-      fetchImpl: vi.fn(async () => ok({ error: -14014, error_description: "Invalid refresh token" })),
+      fetchImpl: vi.fn(async () =>
+        ok({ error: -14014, error_description: "Invalid refresh token" }),
+      ),
       now: () => NOW,
     });
     await expect(m.getAccessToken()).rejects.toThrow(/Invalid refresh token/);
@@ -159,7 +171,13 @@ describe("ZaloTokenManager", () => {
     const fetchImpl = vi.fn(async () =>
       ok({ access_token: "A", refresh_token: "R", expires_in: 90000 }),
     );
-    const m = new ZaloTokenManager({ appId: "APP", appSecret: "S", store, fetchImpl, now: () => NOW });
+    const m = new ZaloTokenManager({
+      appId: "APP",
+      appSecret: "S",
+      store,
+      fetchImpl,
+      now: () => NOW,
+    });
     await m.exchangeCode("CODE", "VERIFIER");
     const init = (fetchImpl.mock.calls[0] as unknown as [string, RequestInit])[1];
     expect(Object.fromEntries(new URLSearchParams(String(init.body)))).toEqual({
@@ -223,7 +241,10 @@ describe("ZaloProfileClient", () => {
         }),
       )
       .mockResolvedValueOnce(ok({ error: -213, message: "User has not followed OA" }));
-    const p = new ZaloProfileClient({ getAccessToken: async () => "T", refresh: async () => "T" }, fetchImpl);
+    const p = new ZaloProfileClient(
+      { getAccessToken: async () => "T", refresh: async () => "T" },
+      fetchImpl,
+    );
     expect(await p.lookup("U1")).toEqual({ displayName: "Lan Anh", avatarUrl: "a240.jpg" });
     const url = new URL((fetchImpl.mock.calls[0] as unknown as [string])[0]);
     expect(url.pathname).toBe("/v3.0/oa/user/detail");

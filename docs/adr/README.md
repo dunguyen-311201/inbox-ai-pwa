@@ -15,3 +15,4 @@
 | [0011](0011-testing-strategy.md) | Vitest TDD + Playwright | Chấp nhận |
 | [0012](0012-ui-design-language.md) | Ngôn ngữ thiết kế UI | Chấp nhận |
 | [0013](0013-multiple-ai-providers.md) | Nhiều nhà cung cấp AI: Claude, Gemini, OpenAI | Chấp nhận |
+| [0014](0014-zalo-oa-and-upstash-redis.md) | Zalo OA thật + inbox server trên Upstash Redis | Chấp nhận |

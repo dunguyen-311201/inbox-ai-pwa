@@ -47,8 +47,21 @@ export function useInbox(settings: Settings) {
   }, [container, filter, selectedId]);
 
   useEffect(() => {
-    seedIfEmpty(container).then(refresh);
+    // Real conversations first, so demo seed data only appears when the server inbox is empty.
+    container
+      .sync()
+      .then(() => seedIfEmpty(container))
+      .then(refresh);
   }, [container, refresh]);
+
+  // Server mode: poll the server inbox for new channel messages.
+  useEffect(() => {
+    if (settings.mode !== "server") return;
+    const t = setInterval(async () => {
+      if ((await container.sync()) > 0) await refresh();
+    }, 15_000);
+    return () => clearInterval(t);
+  }, [container, refresh, settings.mode]);
 
   const open = useCallback(
     async (id: string | null) => {

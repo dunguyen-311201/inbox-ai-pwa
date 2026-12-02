@@ -56,8 +56,12 @@ describe("Zalo OA webhook security", () => {
     const raw = event();
     expect((await app.request("/api/webhooks/zalo", post(raw))).status).toBe(401);
     expect(
-      (await app.request("/api/webhooks/zalo", post(event({ message: { msg_id: "x", text: "hack" } }), sign(raw))))
-        .status,
+      (
+        await app.request(
+          "/api/webhooks/zalo",
+          post(event({ message: { msg_id: "x", text: "hack" } }), sign(raw)),
+        )
+      ).status,
     ).toBe(401);
     const res = await app.request("/api/webhooks/zalo", post(raw, sign(raw)));
     expect(res.status).toBe(200);
@@ -95,8 +99,11 @@ describe("Zalo OA webhook security", () => {
 describe("Zalo OA connect (OAuth v4 + PKCE)", () => {
   const setup = () => {
     const store = new InMemoryZaloTokenStore();
-    const fetchImpl = vi.fn(async () =>
-      new Response(JSON.stringify({ access_token: "A", refresh_token: "R", expires_in: "90000" })),
+    const fetchImpl = vi.fn(
+      async () =>
+        new Response(
+          JSON.stringify({ access_token: "A", refresh_token: "R", expires_in: "90000" }),
+        ),
     );
     const tokens = new ZaloTokenManager({ appId: APP_ID, appSecret: "S", store, fetchImpl });
     const oauth = new ZaloOAuth({

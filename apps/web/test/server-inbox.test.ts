@@ -18,7 +18,12 @@ const snapshot = (over: Partial<ConversationSnapshot> = {}): ConversationSnapsho
   openedAt: "2026-12-01T00:00:00.000Z",
   unreadCount: 1,
   messages: [
-    { id: "m1", direction: "inbound", text: "Còn size M không shop", sentAt: "2026-12-01T00:00:00.000Z" },
+    {
+      id: "m1",
+      direction: "inbound",
+      text: "Còn size M không shop",
+      sentAt: "2026-12-01T00:00:00.000Z",
+    },
   ],
   classification: null,
   suggestions: [],
@@ -33,7 +38,7 @@ describe("ServerInbox", () => {
     const fetchImpl = vi.fn(async () => json({ conversations: [snapshot()] }));
     const inbox = new ServerInbox("", repo, fetchImpl);
     expect(await inbox.sync()).toBe(1);
-    expect(fetchImpl.mock.calls[0]?.[0]).toBe("/api/conversations");
+    expect((fetchImpl.mock.calls[0] as unknown as [string])[0]).toBe("/api/conversations");
     expect((await repo.findById("conv-z1"))?.customer.displayName).toBe("Lan Anh");
   });
 
@@ -42,7 +47,11 @@ describe("ServerInbox", () => {
     const local = Conversation.fromSnapshot(snapshot());
     local.markRead();
     await repo.save(local);
-    const inbox = new ServerInbox("", repo, vi.fn(async () => json({ conversations: [snapshot()] })));
+    const inbox = new ServerInbox(
+      "",
+      repo,
+      vi.fn(async () => json({ conversations: [snapshot()] })),
+    );
     expect(await inbox.sync()).toBe(0);
     expect((await repo.findById("conv-z1"))?.unreadCount).toBe(0);
 
@@ -53,7 +62,11 @@ describe("ServerInbox", () => {
         { id: "m2", direction: "inbound", text: "Shop ơi", sentAt: "2026-12-01T00:01:00.000Z" },
       ],
     });
-    const inbox2 = new ServerInbox("", repo, vi.fn(async () => json({ conversations: [newer] })));
+    const inbox2 = new ServerInbox(
+      "",
+      repo,
+      vi.fn(async () => json({ conversations: [newer] })),
+    );
     expect(await inbox2.sync()).toBe(1);
     expect((await repo.findById("conv-z1"))?.messages).toHaveLength(2);
   });
@@ -81,7 +94,11 @@ describe("ServerInbox", () => {
 
   it("returns null when the server does not know the conversation (local demo data)", async () => {
     const repo = new KeyValueConversationRepository(memory());
-    const inbox = new ServerInbox("", repo, vi.fn(async () => json({ error: "nf" }, 404)));
+    const inbox = new ServerInbox(
+      "",
+      repo,
+      vi.fn(async () => json({ error: "nf" }, 404)),
+    );
     expect(await inbox.reply("local-1", "hi")).toBeNull();
   });
 
@@ -101,7 +118,13 @@ describe("detectServer", () => {
     const h = await detectServer(
       "",
       vi.fn(async () =>
-        json({ ok: true, ai: false, model: "rule-based", inbox: "redis", channels: { zalo: "connected" } }),
+        json({
+          ok: true,
+          ai: false,
+          model: "rule-based",
+          inbox: "redis",
+          channels: { zalo: "connected" },
+        }),
       ),
     );
     expect(h).toEqual({ ai: false, model: "rule-based", inbox: "redis" });

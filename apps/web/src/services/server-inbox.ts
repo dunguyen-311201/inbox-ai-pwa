@@ -1,0 +1,54 @@
+import { Conversation, type ConversationRepository, type ConversationSnapshot } from "@inbox/core";
+
+/**
+ * Bridges the PWA to the server-side inbox (conversations that arrived through channel
+ * webhooks such as Zalo OA). The server is the source of truth for channel conversations;
+ * the local repo is a cache so the existing use cases (suggest, archive) keep working.
+ */
+export class ServerInbox {
+  constructor(
+    private readonly baseUrl: string,
+    private readonly repo: ConversationRepository,
+    private readonly fetchImpl: typeof fetch = (...a) => fetch(...a),
+  ) {}
+
+  private url(path: string) {
+    return `${this.baseUrl.replace(/\/$/, "")}/api${path}`;
+  }
+
+  /** Pulls server conversations; returns how many were added or changed locally. */
+  async sync(): Promise<number> {
+    const res = await this.fetchImpl(this.url("/conversations"));
+    if (!res.ok) throw new Error(`API ${res.status}`);
+    const { conversations } = (await res.json()) as { conversations: ConversationSnapshot[] };
+    let changed = 0;
+    for (const s of conversations) {
+      const local = await this.repo.findById(s.id);
+      // Keep local state (read, suggestions) unless the server has a message we have not seen.
+      if (local && s.messages.every((m) => local.hasMessage(m.id))) continue;
+      await this.repo.save(Conversation.fromSnapshot(s));
+      changed++;
+    }
+    return changed;
+  }
+
+  /** Sends through the server's channel gateway; null when the server does not own the thread. */
+  async reply(conversationId: string, text: string): Promise<Conversation | null> {
+    const res = await this.fetchImpl(
+      this.url(`/conversations/${encodeURIComponent(conversationId)}/reply`),
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text }),
+      },
+    );
+    if (res.status === 404) return null;
+    const body = (await res.json().catch(() => ({}))) as ConversationSnapshot & {
+      message?: string;
+    };
+    if (!res.ok) throw new Error(body.message || `API ${res.status}`);
+    const conversation = Conversation.fromSnapshot(body);
+    await this.repo.save(conversation);
+    return conversation;
+  }
+}

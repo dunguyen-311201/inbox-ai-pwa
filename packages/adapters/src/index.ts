@@ -8,5 +8,6 @@ export * from "./fallback";
 export * from "./ids";
 export * from "./persistence/in-memory-repository";
 export * from "./persistence/key-value-repository";
+export * from "./persistence/redis";
 export * from "./seed";
 export * from "./suggesters/template-reply-suggester";

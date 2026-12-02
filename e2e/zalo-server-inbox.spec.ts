@@ -33,10 +33,18 @@ test("server inbox: Zalo message from the API is listed and the reply is sent th
   let replied: unknown = null;
   await page.route("**/api/health", (r) =>
     r.fulfill({
-      json: { ok: true, ai: false, model: "rule-based", inbox: "redis", channels: { zalo: "connected" } },
+      json: {
+        ok: true,
+        ai: false,
+        model: "rule-based",
+        inbox: "redis",
+        channels: { zalo: "connected" },
+      },
     }),
   );
-  await page.route("**/api/conversations", (r) => r.fulfill({ json: { conversations: [conversation] } }));
+  await page.route("**/api/conversations", (r) =>
+    r.fulfill({ json: { conversations: [conversation] } }),
+  );
   await page.route("**/api/conversations/conv-zalo-1/reply", async (r) => {
     replied = r.request().postDataJSON();
     await r.fulfill({

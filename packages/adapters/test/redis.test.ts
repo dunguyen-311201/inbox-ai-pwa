@@ -1,8 +1,8 @@
 import { Conversation } from "@inbox/core";
 import { describe, expect, it, vi } from "vitest";
 import {
-  type RedisLike,
   RedisConversationRepository,
+  type RedisLike,
   RedisOAuthStateStore,
   RedisZaloTokenStore,
   UpstashRestRedis,
@@ -15,8 +15,8 @@ export class FakeRedis implements RedisLike {
   async cmd<T>(...args: (string | number)[]): Promise<T> {
     const [op, key = "", ...rest] = args.map(String);
     const h = () => {
-      let m = this.hashes.get(key);
-      if (!m) this.hashes.set(key, (m = new Map()));
+      const m = this.hashes.get(key) ?? new Map<string, string>();
+      this.hashes.set(key, m);
       return m;
     };
     switch (op?.toUpperCase()) {
@@ -58,7 +58,9 @@ describe("UpstashRestRedis", () => {
     const r = new UpstashRestRedis({
       url: "https://x",
       token: "t",
-      fetchImpl: vi.fn(async () => new Response(JSON.stringify({ error: "WRONGPASS" }), { status: 401 })),
+      fetchImpl: vi.fn(
+        async () => new Response(JSON.stringify({ error: "WRONGPASS" }), { status: 401 }),
+      ),
     });
     await expect(r.cmd("GET", "k")).rejects.toThrow(/WRONGPASS/);
   });
@@ -73,7 +75,11 @@ describe("RedisConversationRepository", () => {
       customer: { externalId: "U1", displayName: "Lan" },
       openedAt: new Date("2026-12-01T00:00:00Z"),
     });
-    c.receiveCustomerMessage({ id: "m1", text: "Xin chào", sentAt: new Date("2026-12-01T00:00:00Z") });
+    c.receiveCustomerMessage({
+      id: "m1",
+      text: "Xin chào",
+      sentAt: new Date("2026-12-01T00:00:00Z"),
+    });
     await repo.save(c);
     expect((await repo.findById("conv1"))?.messages).toHaveLength(1);
     expect((await repo.findByChannelCustomer("zalo", "U1"))?.id).toBe("conv1");

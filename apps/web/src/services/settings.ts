@@ -42,15 +42,22 @@ export function saveSettings(s: Settings) {
   }
 }
 
-/** Detect whether a backend with a server-side Claude key is reachable. */
+/** Detect a backend: whether it has an AI key and a persistent inbox (channel webhooks). */
 export async function detectServer(baseUrl: string, fetchImpl: typeof fetch = fetch) {
   try {
     const res = await fetchImpl(`${baseUrl.replace(/\/$/, "")}/api/health`, {
       signal: AbortSignal.timeout(3000),
     });
     if (!res.ok) return null;
-    const body = (await res.json()) as { ok?: boolean; ai?: boolean; model?: string };
-    return body.ok ? { ai: Boolean(body.ai), model: body.model ?? "" } : null;
+    const body = (await res.json()) as {
+      ok?: boolean;
+      ai?: boolean;
+      model?: string;
+      inbox?: string;
+    };
+    if (!body.ok) return null;
+    const inbox: "redis" | "memory" = body.inbox === "redis" ? "redis" : "memory";
+    return { ai: Boolean(body.ai), model: body.model ?? "", inbox };
   } catch {
     return null;
   }
