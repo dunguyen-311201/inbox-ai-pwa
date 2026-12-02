@@ -32,7 +32,7 @@ export class CachedFaqMatcher implements FaqMatcher {
     try {
       const raw = await this.redis.cmd<string | null>("GET", key);
       if (raw !== null && raw !== undefined) {
-        const hit = JSON.parse(raw) as { entryId: string; confidence: number } | null;
+        const hit = JSON.parse(raw) as Omit<FaqMatch, "source"> | null;
         // The FAQ may have been replaced under the same text; only trust ids that still exist.
         if (hit === null) return null;
         if (input.entries.some((e) => e.id === hit.entryId)) return { ...hit, source: "cache" };
@@ -42,7 +42,13 @@ export class CachedFaqMatcher implements FaqMatcher {
     }
     const result = await this.inner.match(input);
     try {
-      const value = result ? { entryId: result.entryId, confidence: result.confidence } : null;
+      const value = result
+        ? {
+            entryId: result.entryId,
+            confidence: result.confidence,
+            ...(result.alternatives ? { alternatives: result.alternatives } : {}),
+          }
+        : null;
       await this.redis.cmd(
         "SET",
         key,
@@ -78,7 +84,9 @@ export class HybridFaqMatcher implements FaqMatcher {
     if (!this.ai || (kw && kw.confidence >= (this.opts.acceptAt ?? 0.8))) return kw;
     try {
       const ai = await withTimeout(this.ai.match(input), this.opts.aiTimeoutMs ?? 6000);
-      if (ai && ai.confidence >= (kw?.confidence ?? 0)) return ai;
+      if (ai && ai.confidence >= (kw?.confidence ?? 0)) {
+        return kw?.alternatives && !ai.alternatives ? { ...ai, alternatives: kw.alternatives } : ai;
+      }
     } catch (err) {
       this.opts.onError?.(err);
     }

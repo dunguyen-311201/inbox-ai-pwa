@@ -110,12 +110,14 @@ const FaqEntryDto = z.object({
   answer: z.string(),
   quickLabel: z.string(),
   followUps: z.array(z.string()).default([]),
+  link: z.object({ title: z.string(), url: z.string().max(500) }).optional(),
 });
 
 const SettingsDto = z.object({
   enabled: z.boolean(),
   threshold: z.number().min(0).max(1),
   handoffMessage: z.string().max(640).default(""),
+  clarify: z.boolean().default(true),
 });
 
 const MessageDto = z.object({
@@ -173,6 +175,7 @@ export function createApp(deps: AppDeps) {
         enabled: false,
         threshold: 0.75,
         handoffMessage: DEFAULT_HANDOFF_MESSAGE,
+        clarify: true,
       }),
     safety: deps.chatbot?.safety ?? new ClinicSafetyPolicy(),
   };

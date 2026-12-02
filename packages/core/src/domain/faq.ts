@@ -36,6 +36,13 @@ export interface FaqEntryProps {
   quickLabel: string;
   /** Ids of related questions the bot proactively offers after answering. */
   followUps: string[];
+  /** Optional link button, e.g. "Xem bản đồ" → Google Maps (Messenger button title ≤ 20). */
+  link?: FaqLink;
+}
+
+export interface FaqLink {
+  title: string;
+  url: string;
 }
 
 export const MAX_FAQ_ANSWER = 1000;
@@ -67,7 +74,9 @@ export class FaqEntry {
     if (input.followUps.length > MAX_FOLLOW_UPS) {
       throw new DomainError(`FAQ ${id}: at most ${MAX_FOLLOW_UPS} follow-up questions`);
     }
+    const link = input.link ? FaqEntry.checkLink(id, input.link) : undefined;
     return new FaqEntry({
+      ...(link ? { link } : {}),
       id,
       topic: input.topic,
       question,
@@ -76,6 +85,22 @@ export class FaqEntry {
       quickLabel,
       followUps: [...new Set(input.followUps)],
     });
+  }
+
+  private static checkLink(id: string, link: FaqLink): FaqLink {
+    const title = link.title.trim();
+    const url = link.url.trim();
+    if (!title || [...title].length > MAX_QUICK_LABEL) {
+      throw new DomainError(`FAQ ${id}: link title must be 1–${MAX_QUICK_LABEL} characters`);
+    }
+    if (!PLACEHOLDER.test(url) && !/^https:\/\/\S+$/.test(url)) {
+      throw new DomainError(`FAQ ${id}: link must be an https:// URL`);
+    }
+    return { title, url };
+  }
+
+  get link(): FaqLink | undefined {
+    return this.props.link;
   }
 
   get id() {
@@ -102,7 +127,7 @@ export class FaqEntry {
 
   /** True while the answer still contains `[[...]]` blanks: never send it automatically. */
   needsOwnerInput(): boolean {
-    return PLACEHOLDER.test(this.props.answer);
+    return PLACEHOLDER.test(this.props.answer) || PLACEHOLDER.test(this.props.link?.url ?? "");
   }
 
   toJSON(): FaqEntryProps {
@@ -110,6 +135,7 @@ export class FaqEntry {
       ...this.props,
       variants: [...this.props.variants],
       followUps: [...this.props.followUps],
+      ...(this.props.link ? { link: { ...this.props.link } } : {}),
     };
   }
 }
@@ -152,6 +178,7 @@ export const HANDOFF_REASONS = [
   "negotiation",
   "human_requested",
   "repeated_question",
+  "unclear",
 ] as const;
 export type HandoffReason = (typeof HANDOFF_REASONS)[number];
 
@@ -161,6 +188,7 @@ export const HANDOFF_LABELS: Record<HandoffReason, string> = {
   negotiation: "Thương lượng giá / gói lớn",
   human_requested: "Khách muốn gặp nhân viên",
   repeated_question: "Khách hỏi lại cùng ý",
+  unclear: "Bot chưa hiểu câu hỏi",
 };
 
 /** Hours after the customer's last message during which a page may reply (platform policy). */
@@ -170,7 +198,7 @@ export const REPLY_WINDOW_HOURS: Record<Channel, number> = {
   tiktok: 48,
 };
 
-/** Channels that can show follow-up questions as tappable buttons. */
+/** Channels that can show follow-up questions and links as tappable buttons. */
 export const QUICK_REPLY_CHANNELS: readonly Channel[] = ["messenger"];
 
 export function isWithinReplyWindow(channel: Channel, lastCustomerAt: Date, now: Date): boolean {

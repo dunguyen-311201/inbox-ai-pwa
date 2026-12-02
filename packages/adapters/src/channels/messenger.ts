@@ -1,4 +1,10 @@
-import type { ChannelGateway, Customer, IncomingMessage, QuickReply } from "@inbox/core";
+import type {
+  ChannelGateway,
+  Customer,
+  IncomingMessage,
+  LinkButton,
+  QuickReply,
+} from "@inbox/core";
 import { hmacSha256Hex, safeEqual } from "./crypto";
 
 interface MessengerEvent {
@@ -83,11 +89,19 @@ export class MessengerGateway implements Pick<ChannelGateway, "send"> {
     recipientExternalId,
     text,
     quickReplies,
+    buttons,
   }: {
     recipientExternalId: string;
     text: string;
     quickReplies?: QuickReply[];
+    buttons?: LinkButton[];
   }) {
+    // Button templates allow 640 characters and 3 buttons; longer answers carry the link as text.
+    const useTemplate = Boolean(buttons?.length) && text.length <= 640;
+    const body =
+      buttons?.length && !useTemplate
+        ? `${text}\n${buttons.map((b) => `${b.title}: ${b.url}`).join("\n")}`
+        : text;
     const res = await this.fetchImpl(`${GRAPH}/${this.graphVersion}/me/messages`, {
       method: "POST",
       headers: {
@@ -98,7 +112,22 @@ export class MessengerGateway implements Pick<ChannelGateway, "send"> {
         recipient: { id: recipientExternalId },
         messaging_type: "RESPONSE",
         message: {
-          text,
+          ...(useTemplate
+            ? {
+                attachment: {
+                  type: "template",
+                  payload: {
+                    template_type: "button",
+                    text,
+                    buttons: (buttons ?? []).slice(0, 3).map((b) => ({
+                      type: "web_url",
+                      title: b.title.slice(0, 20),
+                      url: b.url,
+                    })),
+                  },
+                },
+              }
+            : { text: body }),
           ...(quickReplies?.length
             ? {
                 quick_replies: quickReplies.slice(0, 13).map((q) => ({

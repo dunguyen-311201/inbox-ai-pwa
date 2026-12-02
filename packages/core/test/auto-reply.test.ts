@@ -3,6 +3,7 @@ import { AutoReplyToCustomer } from "../src/application/auto-reply";
 import type {
   AutoReplySettings,
   AutoReplySettingsStore,
+  FaqMatch,
   FaqMatcher,
   FaqStore,
   SafetyPolicy,
@@ -67,7 +68,7 @@ class StaticFaqStore implements FaqStore {
 class StubMatcher implements FaqMatcher {
   calls: string[] = [];
   constructor(
-    public result: { entryId: string; confidence: number; source: string } | null,
+    public result: FaqMatch | null,
     private readonly fail = false,
   ) {}
   async match(input: { text: string }) {
