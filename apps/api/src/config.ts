@@ -2,11 +2,14 @@ import {
   CompositeChannelGateway,
   FallbackClassifier,
   FallbackSuggester,
+  InMemoryInboxVersion,
   InMemoryOAuthStateStore,
   InMemoryZaloTokenStore,
   MessengerGateway,
+  MessengerProfileClient,
   MockChannelGateway,
   RedisConversationRepository,
+  RedisInboxVersion,
   type RedisLike,
   RedisOAuthStateStore,
   RedisZaloTokenStore,
@@ -152,12 +155,17 @@ function wireZalo(env: Env, redis: RedisLike | undefined): ZaloDeps | undefined 
 /** Composition root: wires adapters from environment variables. */
 export function depsFromEnv(env: Env = process.env): AppDeps {
   const ai = wireAi(env);
-  const log = (err: unknown) =>
-    console.warn(`[${ai.provider}] falling back:`, (err as Error)?.message);
+  let lastError: { message: string; at: string } | undefined;
+  const log = (err: unknown) => {
+    const message = String((err as Error)?.message ?? err).slice(0, 300);
+    lastError = { message, at: new Date().toISOString() };
+    console.warn(`[${ai.provider}] falling back:`, message);
+  };
   const rules = new RuleBasedClassifier();
   const templates = new TemplateReplySuggester();
   const redis = wireRedis(env);
   const zalo = wireZalo(env, redis);
+  const pageToken = env.MESSENGER_PAGE_ACCESS_TOKEN?.trim();
   const zaloGateway = zalo?.tokens
     ? new ZaloGateway(zalo.tokens)
     : env.ZALO_OA_ACCESS_TOKEN
@@ -172,9 +180,7 @@ export function depsFromEnv(env: Env = process.env): AppDeps {
     suggester: ai.suggester ? new FallbackSuggester(ai.suggester, templates, log) : templates,
     gateway: new CompositeChannelGateway(
       {
-        ...(env.MESSENGER_PAGE_ACCESS_TOKEN
-          ? { messenger: new MessengerGateway(env.MESSENGER_PAGE_ACCESS_TOKEN) }
-          : {}),
+        ...(pageToken ? { messenger: new MessengerGateway(pageToken) } : {}),
         ...(zaloGateway ? { zalo: zaloGateway } : {}),
       },
       new MockChannelGateway(),
@@ -188,6 +194,18 @@ export function depsFromEnv(env: Env = process.env): AppDeps {
     ...(env.BUSINESS_CONTEXT ? { businessContext: env.BUSINESS_CONTEXT } : {}),
     ...(redis ? { repo: new RedisConversationRepository(redis) } : {}),
     inbox: redis ? "redis" : "memory",
+    inboxVersion: redis ? new RedisInboxVersion(redis) : new InMemoryInboxVersion(),
+    aiStatus: () => (lastError ? { lastError } : {}),
     ...(zalo ? { zalo } : {}),
+    ...(pageToken
+      ? {
+          messenger: {
+            profiles: new MessengerProfileClient(pageToken),
+            ...(env.MESSENGER_APP_SECRET?.trim()
+              ? { appSecret: env.MESSENGER_APP_SECRET.trim() }
+              : {}),
+          },
+        }
+      : {}),
   };
 }

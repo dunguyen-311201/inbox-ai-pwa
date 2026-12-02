@@ -101,3 +101,18 @@ describe("Conversation aggregate", () => {
     expect(restored.classification?.category).toBe("shipping");
   });
 });
+
+describe("Conversation.updateCustomerProfile", () => {
+  it("replaces name and avatar but keeps the channel identity", () => {
+    const c = Conversation.open({
+      id: "c1",
+      channel: "messenger",
+      customer: { externalId: "P1", displayName: "Khách Messenger 4758" },
+      openedAt: new Date(0),
+    });
+    c.updateCustomerProfile({ displayName: "Nguyễn Lan", avatarUrl: "p.jpg" });
+    expect(c.customer).toEqual({ externalId: "P1", displayName: "Nguyễn Lan", avatarUrl: "p.jpg" });
+    expect(Conversation.fromSnapshot(c.toSnapshot()).customer.displayName).toBe("Nguyễn Lan");
+    expect(() => c.updateCustomerProfile({ displayName: "  " })).toThrow(DomainError);
+  });
+});

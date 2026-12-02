@@ -54,13 +54,29 @@ export function useInbox(settings: Settings) {
       .then(refresh);
   }, [container, refresh]);
 
-  // Server mode: poll the server inbox for new channel messages.
+  // Server mode: near-realtime. A tiny version check every 3 s while the app is visible,
+  // and immediately when the user comes back to the tab/app.
   useEffect(() => {
     if (settings.mode !== "server") return;
-    const t = setInterval(async () => {
-      if ((await container.sync()) > 0) await refresh();
-    }, 15_000);
-    return () => clearInterval(t);
+    let running = false;
+    const tick = async () => {
+      if (running || document.visibilityState !== "visible") return;
+      running = true;
+      try {
+        if ((await container.poll()) > 0) await refresh();
+      } finally {
+        running = false;
+      }
+    };
+    const t = setInterval(tick, 3_000);
+    const onVisible = () => void tick();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
   }, [container, refresh, settings.mode]);
 
   const open = useCallback(

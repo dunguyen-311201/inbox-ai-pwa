@@ -46,13 +46,28 @@ export class Conversation {
   private constructor(
     readonly id: string,
     readonly channel: Channel,
-    readonly customer: Customer,
+    private _customer: Customer,
     readonly openedAt: Date,
   ) {}
 
   static open(props: { id: string; channel: Channel; customer: Customer; openedAt: Date }) {
     if (!props.customer.externalId) throw new DomainError("Customer externalId is required");
     return new Conversation(props.id, props.channel, props.customer, props.openedAt);
+  }
+
+  get customer(): Customer {
+    return this._customer;
+  }
+
+  /** The channel told us who the customer is (name/avatar); identity stays the same. */
+  updateCustomerProfile(profile: { displayName: string; avatarUrl?: string }): void {
+    const displayName = profile.displayName.trim();
+    if (!displayName) throw new DomainError("Customer displayName must not be empty");
+    this._customer = {
+      externalId: this._customer.externalId,
+      displayName,
+      ...(profile.avatarUrl ? { avatarUrl: profile.avatarUrl } : {}),
+    };
   }
 
   get messages(): readonly Message[] {

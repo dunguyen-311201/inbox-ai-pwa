@@ -41,10 +41,23 @@ Bật integration Doppler → Vercel / Railway / GitHub Actions để không ph�
 
 ## 4. Kết nối kênh thật (GĐ2)
 ### Messenger
-1. Tạo Meta App (Business) → thêm sản phẩm Messenger → liên kết Facebook Page.
-2. Webhook URL: `https://<domain>/api/webhooks/messenger`, verify token = `MESSENGER_VERIFY_TOKEN`,
-   subscribe `messages`.
-3. Tạo Page Access Token → `MESSENGER_PAGE_ACCESS_TOKEN`. Xin quyền `pages_messaging` qua App Review.
+Không cần giấy phép kinh doanh, chỉ cần một Fanpage. Khi app Meta ở chế độ phát triển, chỉ người có vai trò
+trong app (admin, developer, tester) nhắn và nhận trả lời được. Muốn mọi khách dùng được thì xin quyền
+`pages_messaging` qua App Review.
+1. **Redis** như bước 1 phần Zalo (Upstash qua Vercel Marketplace), để tin nhắn không mất.
+2. developers.facebook.com → **My Apps → Create App** → use case nhắn tin với khách hàng qua Messenger
+   (loại Business).
+3. **App settings → Basic** → copy **App Secret** vào `MESSENGER_APP_SECRET`.
+4. Messenger → **API Settings → Generate access tokens** → kết nối Fanpage → **Generate** → copy Page token vào
+   `MESSENGER_PAGE_ACCESS_TOKEN`.
+5. Tự đặt một chuỗi bí mật bất kỳ vào `MESSENGER_VERIFY_TOKEN`. Lưu 3 biến trên Vercel và **Redeploy**.
+6. **Configure webhooks**: Callback URL `https://<domain>/api/webhooks/messenger`, Verify token = giá trị
+   `MESSENGER_VERIFY_TOKEN` → **Verify and save**. Ở dòng Fanpage → **Add subscriptions** → tick `messages`.
+7. Dùng tài khoản Facebook là admin của app, nhắn vào Fanpage → tin hiện trong app → trả lời gửi về Messenger.
+   `/api/health` báo `channels.messenger = "connected"`.
+
+Webhook kiểm tra `X-Hub-Signature-256` bằng App Secret, nên tin giả mạo bị từ chối. Messenger chỉ cho trả lời
+trong 24 giờ sau tin cuối của khách.
 ### Zalo OA (ADR-0014)
 Chỉ Zalo **Official Account** có API, tài khoản Zalo cá nhân thì không.
 1. **Redis:** Vercel → Storage → Marketplace → **Upstash Redis** → Connect vào project
@@ -87,7 +100,8 @@ Không có API DM công khai. Lựa chọn: (a) đăng ký TikTok Shop Partner (
 | `BUSINESS_CONTEXT` | Không | – | Chính sách shop cho prompt gợi ý |
 | `RATE_LIMIT_PER_MINUTE` | Không | 30 | Giới hạn gọi AI / IP / phút |
 | `CORS_ORIGINS` | Không | (mọi origin) | Danh sách origin, cách nhau dấu phẩy |
-| `MESSENGER_VERIFY_TOKEN` / `MESSENGER_PAGE_ACCESS_TOKEN` | GĐ2 | – | Messenger |
+| `MESSENGER_VERIFY_TOKEN` / `MESSENGER_PAGE_ACCESS_TOKEN` | Messenger | – | Chuỗi xác minh webhook tự đặt / Page token |
+| `MESSENGER_APP_SECRET` | Messenger (nên có) | – | App Secret để kiểm tra chữ ký webhook |
 | `KV_REST_API_URL` / `KV_REST_API_TOKEN` | Khi nối kênh thật | – | Upstash Redis (hoặc `UPSTASH_REDIS_REST_URL` / `_TOKEN`) |
 | `ZALO_APP_ID` / `ZALO_APP_SECRET` | Zalo | – | App trên developers.zalo.me |
 | `ZALO_OA_SECRET_KEY` | Zalo (nên có) | – | Khoá ký webhook (trang Webhook của app) |

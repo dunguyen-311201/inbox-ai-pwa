@@ -1,10 +1,13 @@
 import {
+  type InboxVersion,
   InMemoryConversationRepository,
+  InMemoryInboxVersion,
   parseMessengerWebhook,
   parseTikTokWebhook,
   parseZaloWebhook,
   RandomIds,
   SystemClock,
+  verifyMessengerSignature,
   verifyZaloSignature,
   type ZaloAccessTokenProvider,
   type ZaloOAuth,
@@ -33,6 +36,14 @@ import { cors } from "hono/cors";
 import { z } from "zod";
 import { createRateLimiter } from "./rate-limit";
 
+type ProfileLookup = { lookup(id: string): Promise<Omit<Customer, "externalId"> | null> };
+
+export interface MessengerDeps {
+  /** Meta App Secret; when set, events without a valid X-Hub-Signature-256 are rejected. */
+  appSecret?: string;
+  profiles?: ProfileLookup;
+}
+
 export interface ZaloDeps {
   appId: string;
   /** "OA Secret Key" from the app's Webhook page; when set, unsigned events are rejected. */
@@ -41,7 +52,7 @@ export interface ZaloDeps {
   oauth?: ZaloOAuth;
   /** Fixed callback URL (must match the app's OA callback URL); defaults to this host. */
   redirectUri?: string;
-  profiles?: { lookup(userId: string): Promise<Omit<Customer, "externalId"> | null> };
+  profiles?: ProfileLookup;
 }
 
 export interface AppDeps {
@@ -58,6 +69,10 @@ export interface AppDeps {
   rateLimitPerMinute?: number;
   businessContext?: string;
   zalo?: ZaloDeps;
+  messenger?: MessengerDeps;
+  inboxVersion?: InboxVersion;
+  /** Last AI failure (fallback to rules/templates), for /api/health diagnostics. */
+  aiStatus?: () => { lastError?: { message: string; at: string } };
   /** Where server-side conversations live: "redis" survives cold starts, "memory" does not. */
   inbox?: "redis" | "memory";
 }
@@ -107,6 +122,7 @@ export function createApp(deps: AppDeps) {
   const ids = new RandomIds();
   const receive = new ReceiveIncomingMessage(repo, deps.classifier, clock, ids);
   const limiter = createRateLimiter(deps.rateLimitPerMinute ?? 30);
+  const inboxVersion = deps.inboxVersion ?? new InMemoryInboxVersion();
 
   const app = new Hono().basePath("/api");
 
@@ -147,7 +163,8 @@ export function createApp(deps: AppDeps) {
       provider: deps.provider ?? "none",
       model: deps.model,
       inbox: deps.inbox ?? "memory",
-      channels: { zalo: await zaloStatus() },
+      aiError: deps.aiStatus?.().lastError ?? null,
+      channels: { zalo: await zaloStatus(), messenger: deps.messenger ? "connected" : "off" },
     }),
   );
 
@@ -179,8 +196,27 @@ export function createApp(deps: AppDeps) {
   });
 
   // ---- Channel webhooks (inbound) ----
+  /** Real customer names for first-time senders; failures keep the placeholder name. */
+  const withProfiles = async (messages: IncomingMessage[], profiles?: ProfileLookup) => {
+    if (!profiles) return messages;
+    for (const m of messages) {
+      const existing = await repo.findByChannelCustomer(m.channel, m.customer.externalId);
+      // Look up new senders, and existing ones still shown with the placeholder name.
+      if (existing && existing.customer.displayName !== m.customer.displayName) continue;
+      const profile = await profiles.lookup(m.customer.externalId);
+      if (!profile) continue;
+      m.customer = { externalId: m.customer.externalId, ...profile };
+      if (existing) {
+        existing.updateCustomerProfile(profile);
+        await repo.save(existing);
+      }
+    }
+    return messages;
+  };
+
   const ingest = async (messages: IncomingMessage[]) => {
     for (const m of messages) await receive.execute(m);
+    if (messages.length) await inboxVersion.bump();
     return messages.length;
   };
 
@@ -192,9 +228,26 @@ export function createApp(deps: AppDeps) {
     }
     return c.text("forbidden", 403);
   });
-  app.post("/webhooks/messenger", async (c) =>
-    c.json({ received: await ingest(parseMessengerWebhook(await c.req.json())) }),
-  );
+  app.post("/webhooks/messenger", async (c) => {
+    const raw = await c.req.text();
+    let body: unknown;
+    try {
+      body = JSON.parse(raw);
+    } catch {
+      return c.json({ error: "invalid_body" }, 400);
+    }
+    const messenger = deps.messenger;
+    if (messenger?.appSecret) {
+      const valid = await verifyMessengerSignature({
+        appSecret: messenger.appSecret,
+        rawBody: raw,
+        signature: c.req.header("x-hub-signature-256") ?? "",
+      });
+      if (!valid) return c.json({ error: "invalid_signature" }, 401);
+    }
+    const messages = await withProfiles(parseMessengerWebhook(body), messenger?.profiles);
+    return c.json({ received: await ingest(messages) });
+  });
   app.post("/webhooks/zalo", async (c) => {
     const raw = await c.req.text();
     let body: { app_id?: unknown; timestamp?: unknown } | null;
@@ -217,14 +270,7 @@ export function createApp(deps: AppDeps) {
     if (zalo && body?.app_id !== undefined && String(body.app_id) !== zalo.appId) {
       return c.json({ received: 0 });
     }
-    const messages = parseZaloWebhook(body);
-    if (zalo?.profiles) {
-      for (const m of messages) {
-        if (await repo.findByChannelCustomer("zalo", m.customer.externalId)) continue;
-        const profile = await zalo.profiles.lookup(m.customer.externalId);
-        if (profile) m.customer = { externalId: m.customer.externalId, ...profile };
-      }
-    }
+    const messages = await withProfiles(parseZaloWebhook(body), zalo?.profiles);
     return c.json({ received: await ingest(messages) });
   });
 
@@ -267,6 +313,10 @@ export function createApp(deps: AppDeps) {
   );
 
   // ---- Server-side inbox (used when webhooks are connected) ----
+  app.get("/inbox/version", async (c) => {
+    c.header("cache-control", "no-store");
+    return c.json({ version: await inboxVersion.get() });
+  });
   app.get("/conversations", async (c) => {
     const list = await new ListInbox(repo).execute({});
     return c.json({ conversations: list.map(view) });
@@ -291,6 +341,7 @@ export function createApp(deps: AppDeps) {
         conversationId: c.req.param("id"),
         text: body.data.text,
       });
+      await inboxVersion.bump();
       return c.json(view(conv));
     } catch (err) {
       if (err instanceof NotFoundError) throw err;

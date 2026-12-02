@@ -32,6 +32,8 @@ export interface Container {
   reply: { execute(input: { conversationId: string; text: string }): Promise<Conversation> };
   /** Pulls conversations from the server inbox (server mode); returns how many changed. */
   sync: () => Promise<number>;
+  /** Cheap change check for near-realtime updates; 0 when nothing new. */
+  poll: () => Promise<number>;
   list: ListInbox;
   stats: GetInboxStats;
   aiLabel: string;
@@ -109,6 +111,7 @@ export function createContainer(
         }
       : localReply,
     sync: server ? () => server.sync().catch(() => 0) : async () => 0,
+    poll: server ? () => server.poll().catch(() => 0) : async () => 0,
     list: new ListInbox(repo),
     stats: new GetInboxStats(repo),
     aiLabel,
