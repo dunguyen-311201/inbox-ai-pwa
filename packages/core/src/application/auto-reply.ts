@@ -41,7 +41,15 @@ export type SkipReason =
   | "no_match"
   | "low_confidence"
   | "needs_owner_input"
-  | "send_failed";
+  | "send_failed"
+  | "sticker";
+
+/** Sent when the customer's message is a photo, video or file: a person has to look at it. */
+export const PHOTO_RECEIVED_MESSAGE =
+  "Dạ Aura Clinic đã nhận được hình ảnh/tệp của bạn. Chuyên viên sẽ xem và phản hồi bạn sớm nhất ạ.";
+
+/** Channel adapters turn attachments into a bracketed label such as "[Hình ảnh]". */
+const isAttachmentLabel = (text: string) => /^\[[^\]]+\]$/.test(text.trim());
 
 export type AutoReplyOutcome =
   | { action: "replied"; faqId: string; confidence: number; source: string }
@@ -90,6 +98,12 @@ export class AutoReplyToCustomer {
       return { action: "skipped", reason: "outside_window" };
     }
 
+    if (isAttachmentLabel(last.text)) {
+      // A sticker is small talk; a photo (often of the skin) or file needs a person.
+      if (last.text.trim() === "[Sticker]") return { action: "skipped", reason: "sticker" };
+      return this.handOver(conversation, "attachment", PHOTO_RECEIVED_MESSAGE);
+    }
+
     const verdict = this.safety.assess(last.text);
     if (verdict.handoff) {
       return this.handOver(conversation, verdict.reason, settings.handoffMessage);
@@ -120,8 +134,10 @@ export class AutoReplyToCustomer {
     }
 
     // Asking the same thing again after the bot answered means the answer did not help.
+    // Saying hi again is not a failed answer: greet again.
     if (
       match.source !== "quick_reply" &&
+      entry.id !== MENU_ENTRY_ID &&
       conversation.botAnsweredSince(
         entry.id,
         new Date(this.clock.now().getTime() - REPEAT_WINDOW_MS),
