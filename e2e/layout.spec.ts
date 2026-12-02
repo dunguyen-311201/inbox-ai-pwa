@@ -23,3 +23,14 @@ test("list header covers the full width while the list scrolls under it", async 
   // The pane may have a 1px border on desktop.
   expect(Math.abs(header!.width - list!.width)).toBeLessThanOrEqual(1);
 });
+
+test("category filter chips sit in one horizontal row", async ({ page }) => {
+  await page.goto("/");
+  const chips = page.getByRole("group", { name: "Phân loại" }).getByRole("button");
+  await expect(chips.first()).toBeVisible();
+  const tops = await chips.evaluateAll((els) =>
+    els.map((e) => Math.round(e.getBoundingClientRect().top)),
+  );
+  expect(tops.length).toBeGreaterThan(2);
+  expect(new Set(tops).size).toBe(1);
+});
