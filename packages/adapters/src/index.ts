@@ -5,6 +5,7 @@ export * from "./channels/zalo";
 export * from "./classifiers/rule-based-classifier";
 export * from "./claude/models";
 export * from "./fallback";
+export * from "./faq";
 export * from "./ids";
 export * from "./persistence/in-memory-repository";
 export * from "./persistence/key-value-repository";

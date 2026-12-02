@@ -1,7 +1,13 @@
 import {
+  AURA_CLINIC_FAQ,
+  ClinicSafetyPolicy,
+  DEFAULT_HANDOFF_MESSAGE,
   type InboxVersion,
+  InMemoryAutoReplySettingsStore,
   InMemoryConversationRepository,
+  InMemoryFaqStore,
   InMemoryInboxVersion,
+  KeywordFaqMatcher,
   parseMessengerWebhook,
   parseTikTokWebhook,
   parseZaloWebhook,
@@ -13,6 +19,8 @@ import {
   type ZaloOAuth,
 } from "@inbox/adapters";
 import {
+  type AutoReplySettingsStore,
+  AutoReplyToCustomer,
   CATEGORIES,
   CHANNELS,
   type ChannelGateway,
@@ -20,6 +28,11 @@ import {
   type Conversation,
   type ConversationRepository,
   type Customer,
+  DomainError,
+  FAQ_TOPICS,
+  FaqEntry,
+  type FaqMatcher,
+  type FaqStore,
   GenerateReplySuggestions,
   type IncomingMessage,
   ListInbox,
@@ -28,6 +41,7 @@ import {
   PRIORITIES,
   ReceiveIncomingMessage,
   type ReplySuggester,
+  type SafetyPolicy,
   SENTIMENTS,
   SendReply,
 } from "@inbox/core";
@@ -55,6 +69,14 @@ export interface ZaloDeps {
   profiles?: ProfileLookup;
 }
 
+/** FAQ chatbot: clinic-approved answers, cached matching, auto-reply with human handover. */
+export interface ChatbotDeps {
+  faq: FaqStore;
+  matcher: FaqMatcher;
+  settings: AutoReplySettingsStore;
+  safety?: SafetyPolicy;
+}
+
 export interface AppDeps {
   classifier: MessageClassifier;
   suggester: ReplySuggester;
@@ -75,7 +97,26 @@ export interface AppDeps {
   aiStatus?: () => { lastError?: { message: string; at: string } };
   /** Where server-side conversations live: "redis" survives cold starts, "memory" does not. */
   inbox?: "redis" | "memory";
+  chatbot?: ChatbotDeps;
+  /** When set, FAQ and chatbot settings changes need the `x-admin-token` header. */
+  adminToken?: string;
 }
+
+const FaqEntryDto = z.object({
+  id: z.string(),
+  topic: z.enum(FAQ_TOPICS),
+  question: z.string().max(300),
+  variants: z.array(z.string().max(200)).max(30).default([]),
+  answer: z.string(),
+  quickLabel: z.string(),
+  followUps: z.array(z.string()).default([]),
+});
+
+const SettingsDto = z.object({
+  enabled: z.boolean(),
+  threshold: z.number().min(0).max(1),
+  handoffMessage: z.string().max(640).default(""),
+});
 
 const MessageDto = z.object({
   id: z.string(),
@@ -123,6 +164,28 @@ export function createApp(deps: AppDeps) {
   const receive = new ReceiveIncomingMessage(repo, deps.classifier, clock, ids);
   const limiter = createRateLimiter(deps.rateLimitPerMinute ?? 30);
   const inboxVersion = deps.inboxVersion ?? new InMemoryInboxVersion();
+  const chatbot: Required<ChatbotDeps> = {
+    faq: deps.chatbot?.faq ?? new InMemoryFaqStore(AURA_CLINIC_FAQ),
+    matcher: deps.chatbot?.matcher ?? new KeywordFaqMatcher(),
+    settings:
+      deps.chatbot?.settings ??
+      new InMemoryAutoReplySettingsStore({
+        enabled: false,
+        threshold: 0.75,
+        handoffMessage: DEFAULT_HANDOFF_MESSAGE,
+      }),
+    safety: deps.chatbot?.safety ?? new ClinicSafetyPolicy(),
+  };
+  const autoReply = new AutoReplyToCustomer(
+    repo,
+    chatbot.faq,
+    chatbot.matcher,
+    chatbot.safety,
+    chatbot.settings,
+    deps.gateway,
+    clock,
+    ids,
+  );
 
   const app = new Hono().basePath("/api");
 
@@ -150,6 +213,17 @@ export function createApp(deps: AppDeps) {
   };
   app.use("/classify", aiGuard);
   app.use("/suggest", aiGuard);
+  app.use("/faq/match", aiGuard);
+
+  const requireAdmin = async (
+    c: Parameters<Parameters<typeof app.use>[1]>[0],
+    next: () => Promise<void>,
+  ) => {
+    if (deps.adminToken && c.req.header("x-admin-token") !== deps.adminToken) {
+      return c.json({ error: "unauthorized" }, 401);
+    }
+    await next();
+  };
 
   const zaloStatus = async () => {
     if (!deps.zalo) return "off";
@@ -215,7 +289,21 @@ export function createApp(deps: AppDeps) {
   };
 
   const ingest = async (messages: IncomingMessage[]) => {
-    for (const m of messages) await receive.execute(m);
+    for (const m of messages) {
+      const { conversation } = await receive.execute(m);
+      try {
+        const outcome = await autoReply.execute({
+          conversationId: conversation.id,
+          ...(m.quickReplyPayload ? { quickReplyPayload: m.quickReplyPayload } : {}),
+        });
+        if (outcome.action === "skipped" && outcome.reason === "send_failed") {
+          console.warn("auto-reply send failed:", outcome.error);
+        }
+      } catch (err) {
+        // The message is stored; a person can still answer it from the inbox.
+        console.warn("auto-reply failed:", (err as Error)?.message);
+      }
+    }
     if (messages.length) await inboxVersion.bump();
     return messages.length;
   };
@@ -311,6 +399,82 @@ export function createApp(deps: AppDeps) {
   app.post("/webhooks/tiktok", async (c) =>
     c.json({ received: await ingest(parseTikTokWebhook(await c.req.json())) }),
   );
+
+  // ---- FAQ chatbot ----
+  const faqView = async () => {
+    const { version, kb } = await chatbot.faq.load();
+    return {
+      version,
+      entries: kb.entries.map((e) => ({ ...e.toJSON(), needsOwnerInput: e.needsOwnerInput() })),
+    };
+  };
+  app.get("/faq", async (c) => c.json(await faqView()));
+  app.put("/faq", requireAdmin, async (c) => {
+    const parsed = z
+      .object({ entries: z.array(FaqEntryDto).max(200) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+    try {
+      const { version } = await chatbot.faq.replace(
+        parsed.data.entries.map((e) => FaqEntry.create(e)),
+      );
+      return c.json({ version });
+    } catch (err) {
+      if (err instanceof DomainError)
+        return c.json({ error: "invalid_faq", message: err.message }, 400);
+      throw err;
+    }
+  });
+  app.post("/faq/match", async (c) => {
+    const parsed = z
+      .object({ text: z.string().trim().min(1).max(1000) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
+    const text = parsed.data.text;
+    const { version, kb } = await chatbot.faq.load();
+    const found = await chatbot.matcher.match({ text, entries: kb.entries, version });
+    const entry = found ? kb.get(found.entryId) : undefined;
+    const settings = await chatbot.settings.get();
+    return c.json({
+      handoff: chatbot.safety.assess(text),
+      match:
+        found && entry
+          ? {
+              ...found,
+              question: entry.question,
+              answer: entry.answer,
+              needsOwnerInput: entry.needsOwnerInput(),
+              wouldAutoReply: found.confidence >= settings.threshold && !entry.needsOwnerInput(),
+              followUps: kb.followUpsOf(entry.id).map((f) => ({ id: f.id, label: f.quickLabel })),
+            }
+          : null,
+    });
+  });
+  app.get("/chatbot/settings", async (c) => c.json(await chatbot.settings.get()));
+  app.put("/chatbot/settings", requireAdmin, async (c) => {
+    const parsed = SettingsDto.safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "invalid_body", issues: parsed.error.issues }, 400);
+    await chatbot.settings.save(parsed.data);
+    return c.json(parsed.data);
+  });
+  app.get("/chatbot/stats", async (c) => {
+    const all = await repo.list();
+    const bot = all.flatMap((x) => x.messages.filter((m) => m.sentBy === "bot" && m.faqId));
+    return c.json({
+      conversations: all.length,
+      botReplies: bot.length,
+      handoffs: all.filter((x) => x.handoff).length,
+      topFaqs: Object.entries(
+        bot.reduce<Record<string, number>>((acc, m) => {
+          acc[m.faqId ?? ""] = (acc[m.faqId ?? ""] ?? 0) + 1;
+          return acc;
+        }, {}),
+      )
+        .sort((a, b) => b[1] - a[1])
+        .slice(0, 5)
+        .map(([faqId, count]) => ({ faqId, count })),
+    });
+  });
 
   // ---- Server-side inbox (used when webhooks are connected) ----
   app.get("/inbox/version", async (c) => {

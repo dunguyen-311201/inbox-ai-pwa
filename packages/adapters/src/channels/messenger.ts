@@ -1,4 +1,4 @@
-import type { ChannelGateway, Customer, IncomingMessage } from "@inbox/core";
+import type { ChannelGateway, Customer, IncomingMessage, QuickReply } from "@inbox/core";
 import { hmacSha256Hex, safeEqual } from "./crypto";
 
 interface MessengerEvent {
@@ -8,6 +8,7 @@ interface MessengerEvent {
     mid?: string;
     text?: string;
     is_echo?: boolean;
+    quick_reply?: { payload?: string };
     attachments?: { type?: string }[];
   };
 }
@@ -45,6 +46,7 @@ export function parseMessengerWebhook(body: unknown): IncomingMessage[] {
         },
         text,
         sentAt: new Date(ev.timestamp ?? Date.now()),
+        ...(m.quick_reply?.payload ? { quickReplyPayload: m.quick_reply.payload } : {}),
       });
     }
   }
@@ -77,7 +79,15 @@ export class MessengerGateway implements Pick<ChannelGateway, "send"> {
     private readonly graphVersion = "v21.0",
   ) {}
 
-  async send({ recipientExternalId, text }: { recipientExternalId: string; text: string }) {
+  async send({
+    recipientExternalId,
+    text,
+    quickReplies,
+  }: {
+    recipientExternalId: string;
+    text: string;
+    quickReplies?: QuickReply[];
+  }) {
     const res = await this.fetchImpl(`${GRAPH}/${this.graphVersion}/me/messages`, {
       method: "POST",
       headers: {
@@ -87,7 +97,18 @@ export class MessengerGateway implements Pick<ChannelGateway, "send"> {
       body: JSON.stringify({
         recipient: { id: recipientExternalId },
         messaging_type: "RESPONSE",
-        message: { text },
+        message: {
+          text,
+          ...(quickReplies?.length
+            ? {
+                quick_replies: quickReplies.slice(0, 13).map((q) => ({
+                  content_type: "text",
+                  title: q.title.slice(0, 20),
+                  payload: q.payload,
+                })),
+              }
+            : {}),
+        },
       }),
     });
     const json = (await res.json().catch(() => ({}))) as GraphError & { message_id?: string };

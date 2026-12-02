@@ -1,4 +1,4 @@
-import type { Channel, ChannelGateway } from "@inbox/core";
+import type { Channel, ChannelGateway, QuickReply } from "@inbox/core";
 
 type Sender = Pick<ChannelGateway, "send">["send"];
 
@@ -8,7 +8,13 @@ export class CompositeChannelGateway implements ChannelGateway {
     private readonly byChannel: Partial<
       Record<
         Channel,
-        { send: (i: { recipientExternalId: string; text: string }) => ReturnType<Sender> }
+        {
+          send: (i: {
+            recipientExternalId: string;
+            text: string;
+            quickReplies?: QuickReply[];
+          }) => ReturnType<Sender>;
+        }
       >
     >,
     private readonly fallback?: ChannelGateway,

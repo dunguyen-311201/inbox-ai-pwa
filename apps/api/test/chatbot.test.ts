@@ -6,10 +6,11 @@ import {
   RuleBasedClassifier,
   TemplateReplySuggester,
 } from "@inbox/adapters";
+import type { FaqEntryProps } from "@inbox/core";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app";
 
-const FAQ = [
+const FAQ: FaqEntryProps[] = [
   {
     id: "opening-hours",
     topic: "location",

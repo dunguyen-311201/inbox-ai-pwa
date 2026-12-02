@@ -1,14 +1,24 @@
 import {
+  AURA_CLINIC_FAQ,
+  CachedFaqMatcher,
+  ClinicSafetyPolicy,
   CompositeChannelGateway,
+  DEFAULT_HANDOFF_MESSAGE,
   FallbackClassifier,
   FallbackSuggester,
+  HybridFaqMatcher,
+  InMemoryAutoReplySettingsStore,
+  InMemoryFaqStore,
   InMemoryInboxVersion,
   InMemoryOAuthStateStore,
   InMemoryZaloTokenStore,
+  KeywordFaqMatcher,
   MessengerGateway,
   MessengerProfileClient,
   MockChannelGateway,
+  RedisAutoReplySettingsStore,
   RedisConversationRepository,
+  RedisFaqStore,
   RedisInboxVersion,
   type RedisLike,
   RedisOAuthStateStore,
@@ -31,12 +41,13 @@ import {
   DEFAULT_GEMINI_MODEL,
   DEFAULT_OPENAI_MODEL,
   GeminiJsonClient,
+  LlmFaqMatcher,
   LlmMessageClassifier,
   LlmReplySuggester,
   OpenAiJsonClient,
 } from "@inbox/adapters/llm";
-import type { MessageClassifier, ReplySuggester } from "@inbox/core";
-import type { AppDeps, ZaloDeps } from "./app";
+import type { FaqMatcher, MessageClassifier, ReplySuggester } from "@inbox/core";
+import type { AppDeps, ChatbotDeps, ZaloDeps } from "./app";
 
 export const AI_PROVIDERS = ["claude", "gemini", "openai"] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number] | "none";
@@ -48,6 +59,8 @@ interface AiWiring {
   model: string;
   classifier?: MessageClassifier;
   suggester?: ReplySuggester;
+  /** LLM fallback for FAQ paraphrases the keyword matcher is unsure about. */
+  faqMatcher?: FaqMatcher;
 }
 
 const keyFor: Record<(typeof AI_PROVIDERS)[number], string> = {
@@ -91,6 +104,7 @@ function wireAi(env: Env): AiWiring {
         model,
         classifier: new LlmMessageClassifier(llm),
         suggester: new LlmReplySuggester(llm),
+        faqMatcher: new LlmFaqMatcher(llm),
       };
     }
     case "openai": {
@@ -102,6 +116,7 @@ function wireAi(env: Env): AiWiring {
         model,
         classifier: new LlmMessageClassifier(llm),
         suggester: new LlmReplySuggester(llm),
+        faqMatcher: new LlmFaqMatcher(llm),
       };
     }
     default:
@@ -152,6 +167,31 @@ function wireZalo(env: Env, redis: RedisLike | undefined): ZaloDeps | undefined 
   };
 }
 
+/** FAQ chatbot (ADR-0015): Redis-backed FAQ + answer cache when Redis is configured. */
+function wireChatbot(
+  env: Env,
+  redis: RedisLike | undefined,
+  aiMatcher: FaqMatcher | undefined,
+  log: (err: unknown) => void,
+): ChatbotDeps {
+  const threshold = Number(env.AUTO_REPLY_THRESHOLD ?? 0.75);
+  const defaults = {
+    enabled: /^(1|true|on|yes)$/i.test(env.AUTO_REPLY_ENABLED?.trim() ?? ""),
+    threshold: Number.isFinite(threshold) ? Math.min(1, Math.max(0, threshold)) : 0.75,
+    handoffMessage: env.AUTO_REPLY_HANDOFF_MESSAGE ?? DEFAULT_HANDOFF_MESSAGE,
+  };
+  const matcher = new HybridFaqMatcher(new KeywordFaqMatcher(), aiMatcher, { onError: log });
+  const ttl = Number(env.FAQ_CACHE_TTL_SECONDS ?? 7 * 24 * 3600);
+  return {
+    faq: redis ? new RedisFaqStore(redis, AURA_CLINIC_FAQ) : new InMemoryFaqStore(AURA_CLINIC_FAQ),
+    matcher: redis ? new CachedFaqMatcher(matcher, redis, { ttlSeconds: ttl }) : matcher,
+    settings: redis
+      ? new RedisAutoReplySettingsStore(redis, defaults)
+      : new InMemoryAutoReplySettingsStore(defaults),
+    safety: new ClinicSafetyPolicy(),
+  };
+}
+
 /** Composition root: wires adapters from environment variables. */
 export function depsFromEnv(env: Env = process.env): AppDeps {
   const ai = wireAi(env);
@@ -196,6 +236,8 @@ export function depsFromEnv(env: Env = process.env): AppDeps {
     inbox: redis ? "redis" : "memory",
     inboxVersion: redis ? new RedisInboxVersion(redis) : new InMemoryInboxVersion(),
     aiStatus: () => (lastError ? { lastError } : {}),
+    chatbot: wireChatbot(env, redis, ai.faqMatcher, log),
+    ...(env.ADMIN_TOKEN?.trim() ? { adminToken: env.ADMIN_TOKEN.trim() } : {}),
     ...(zalo ? { zalo } : {}),
     ...(pageToken
       ? {

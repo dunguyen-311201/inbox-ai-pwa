@@ -2,6 +2,7 @@ import type { Channel } from "./channel";
 import { Classification, type ClassificationProps } from "./classification";
 import { DomainError } from "./errors";
 import type { DomainEvent } from "./events";
+import type { HandoffReason } from "./faq";
 import type { Message } from "./message";
 import { ReplySuggestion, type ReplySuggestionProps } from "./reply-suggestion";
 
@@ -20,9 +21,23 @@ export interface ConversationSnapshot {
   status: ConversationStatus;
   openedAt: string;
   unreadCount: number;
-  messages: { id: string; direction: Message["direction"]; text: string; sentAt: string }[];
+  messages: {
+    id: string;
+    direction: Message["direction"];
+    text: string;
+    sentAt: string;
+    sentBy?: "bot";
+    faqId?: string;
+  }[];
   classification: ClassificationProps | null;
   suggestions: ReplySuggestionProps[];
+  /** Present while the bot has handed this conversation to a person. */
+  handoff?: Handoff;
+}
+
+export interface Handoff {
+  reason: HandoffReason;
+  at: string;
 }
 
 interface NewMessage {
@@ -42,6 +57,7 @@ export class Conversation {
   private _classification: Classification | null = null;
   private _suggestions: ReplySuggestion[] = [];
   private _events: DomainEvent[] = [];
+  private _handoff: Handoff | null = null;
 
   private constructor(
     readonly id: string,
@@ -85,6 +101,27 @@ export class Conversation {
   get suggestions(): readonly ReplySuggestion[] {
     return this._suggestions;
   }
+  /** Non-null while a person must take over (the bot stays quiet until a human replies). */
+  get handoff(): Handoff | null {
+    return this._handoff;
+  }
+
+  requestHuman(reason: HandoffReason, at: Date): void {
+    if (this._handoff) return;
+    this._handoff = { reason, at: at.toISOString() };
+    this._events.push({
+      type: "HandoffRequested",
+      conversationId: this.id,
+      reason,
+      occurredAt: at,
+    });
+  }
+
+  /** Did the bot already answer this FAQ in this conversation? */
+  botAnswered(faqId: string): boolean {
+    return this._messages.some((m) => m.sentBy === "bot" && m.faqId === faqId);
+  }
+
   get lastMessageAt(): Date {
     return this._messages.at(-1)?.sentAt ?? this.openedAt;
   }
@@ -135,14 +172,26 @@ export class Conversation {
     this._unread = 0;
   }
 
-  reply(msg: NewMessage): void {
+  reply(msg: NewMessage, by: { by: "bot"; faqId?: string } | null = null): void {
     if (this._status === "archived")
       throw new DomainError("Cannot reply to an archived conversation");
     const text = msg.text.trim();
     if (!text) throw new DomainError("Reply text must not be empty");
-    this._messages.push({ id: msg.id, direction: "outbound", text, sentAt: msg.sentAt });
-    this._status = "replied";
-    this._unread = 0;
+    this._messages.push({
+      id: msg.id,
+      direction: "outbound",
+      text,
+      sentAt: msg.sentAt,
+      ...(by ? { sentBy: "bot" as const } : {}),
+      ...(by?.faqId ? { faqId: by.faqId } : {}),
+    });
+    // A person answering takes the conversation back from the handover queue.
+    if (!by) this._handoff = null;
+    // The bot's holding message must not hide a handed-over conversation from staff.
+    if (!(by && this._handoff)) {
+      this._status = "replied";
+      this._unread = 0;
+    }
     this._suggestions = [];
     this._events.push({
       type: "ReplySent",
@@ -178,6 +227,7 @@ export class Conversation {
       messages: this._messages.map((m) => ({ ...m, sentAt: m.sentAt.toISOString() })),
       classification: this._classification?.toJSON() ?? null,
       suggestions: this._suggestions.map((s) => s.toJSON()),
+      ...(this._handoff ? { handoff: { ...this._handoff } } : {}),
     };
   }
 
@@ -188,6 +238,7 @@ export class Conversation {
     c._messages = s.messages.map((m) => ({ ...m, sentAt: new Date(m.sentAt) }));
     c._classification = s.classification ? Classification.create(s.classification) : null;
     c._suggestions = s.suggestions.map((x) => ReplySuggestion.create(x));
+    c._handoff = s.handoff ? { ...s.handoff } : null;
     return c;
   }
 }

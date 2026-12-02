@@ -36,3 +36,26 @@ describe("depsFromEnv AI provider selection", () => {
     expect(d.provider).toBe("none");
   });
 });
+
+describe("depsFromEnv FAQ chatbot", () => {
+  it("keeps auto-reply off by default and reads its settings from env", async () => {
+    expect(await depsFromEnv({}).chatbot?.settings.get()).toMatchObject({ enabled: false });
+    const d = depsFromEnv({
+      AUTO_REPLY_ENABLED: "true",
+      AUTO_REPLY_THRESHOLD: "0.9",
+      ADMIN_TOKEN: "t",
+    });
+    expect(await d.chatbot?.settings.get()).toMatchObject({ enabled: true, threshold: 0.9 });
+    expect(d.adminToken).toBe("t");
+  });
+
+  it("matches with keywords + the configured LLM, behind the Redis answer cache", () => {
+    const d = depsFromEnv({
+      GEMINI_API_KEY: "g",
+      UPSTASH_REDIS_REST_URL: "https://x.upstash.io",
+      UPSTASH_REDIS_REST_TOKEN: "t",
+    });
+    expect(d.chatbot?.matcher.constructor.name).toBe("CachedFaqMatcher");
+    expect(d.chatbot?.faq.constructor.name).toBe("RedisFaqStore");
+  });
+});

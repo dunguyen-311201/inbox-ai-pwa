@@ -12,3 +12,8 @@ export const ClassificationSchema = z.object({
 export const SuggestionsSchema = z.object({
   suggestions: z.array(z.object({ text: z.string(), tone: z.enum(TONES) })),
 });
+
+export const FaqMatchSchema = z.object({
+  faqId: z.string(),
+  confidence: z.number(),
+});
