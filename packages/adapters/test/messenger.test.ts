@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
   MessengerGateway,
+  MessengerPageSetup,
   MessengerProfileClient,
   parseMessengerWebhook,
   verifyMessengerSignature,
@@ -53,6 +54,60 @@ describe("Messenger mapper attachments", () => {
       ],
     });
     expect(out[0]).toMatchObject({ externalMessageId: "m1", text: "[Hình ảnh]" });
+  });
+});
+
+describe("parseMessengerWebhook: postbacks (ice breakers, menu)", () => {
+  it("turns a tapped starter question into a message carrying its payload", () => {
+    const out = parseMessengerWebhook({
+      object: "page",
+      entry: [
+        {
+          messaging: [
+            {
+              sender: { id: "PSID9" },
+              timestamp: 1764650000000,
+              postback: { mid: "pb.1", title: "Phòng khám ở đâu?", payload: "FAQ:address" },
+            },
+          ],
+        },
+      ],
+    });
+    expect(out).toEqual([
+      expect.objectContaining({
+        externalMessageId: "pb.1",
+        text: "Phòng khám ở đâu?",
+        quickReplyPayload: "FAQ:address",
+        customer: expect.objectContaining({ externalId: "PSID9" }),
+      }),
+    ]);
+  });
+});
+
+describe("MessengerPageSetup", () => {
+  it("publishes starter questions as Messenger ice breakers", async () => {
+    const fetchImpl = vi.fn(async () => ok({ result: "success" }));
+    await new MessengerPageSetup("PAGE", fetchImpl).setIceBreakers([
+      { question: "Phòng khám ở đâu?", payload: "FAQ:address" },
+    ]);
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toContain("/me/messenger_profile");
+    expect(url).not.toContain("PAGE");
+    expect(JSON.parse(init.body as string)).toEqual({
+      ice_breakers: [
+        {
+          locale: "default",
+          call_to_actions: [{ question: "Phòng khám ở đâu?", payload: "FAQ:address" }],
+        },
+      ],
+    });
+  });
+
+  it("surfaces Graph API errors", async () => {
+    const fetchImpl = vi.fn(async () => ok({ error: { message: "Invalid token" } }, 400));
+    await expect(
+      new MessengerPageSetup("T", fetchImpl).setIceBreakers([{ question: "a", payload: "b" }]),
+    ).rejects.toThrow(/Invalid token/);
   });
 });
 
