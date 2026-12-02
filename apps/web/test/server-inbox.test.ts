@@ -139,3 +139,21 @@ describe("siteVerificationMeta", () => {
     );
   });
 });
+
+describe("ServerInbox version check", () => {
+  it("only downloads conversations when the server inbox version changed", async () => {
+    const repo = new KeyValueConversationRepository(memory());
+    let v = "1";
+    const fetchImpl = vi.fn(async (url: string) =>
+      url.endsWith("/inbox/version") ? json({ version: v }) : json({ conversations: [snapshot()] }),
+    );
+    const inbox = new ServerInbox("", repo, fetchImpl as unknown as typeof fetch);
+    expect(await inbox.poll()).toBe(1);
+    expect(await inbox.poll()).toBe(0);
+    const urls = () => fetchImpl.mock.calls.map((c) => c[0] as string);
+    expect(urls().filter((u) => u.endsWith("/conversations"))).toHaveLength(1);
+    v = "2";
+    await inbox.poll();
+    expect(urls().filter((u) => u.endsWith("/conversations"))).toHaveLength(2);
+  });
+});

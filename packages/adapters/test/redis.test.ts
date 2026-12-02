@@ -1,7 +1,9 @@
 import { Conversation } from "@inbox/core";
 import { describe, expect, it, vi } from "vitest";
 import {
+  InMemoryInboxVersion,
   RedisConversationRepository,
+  RedisInboxVersion,
   type RedisLike,
   RedisOAuthStateStore,
   RedisZaloTokenStore,
@@ -25,6 +27,11 @@ export class FakeRedis implements RedisLike {
       case "SET":
         this.kv.set(key, rest[0] ?? "");
         return "OK" as T;
+      case "INCR": {
+        const n = Number(this.kv.get(key) ?? 0) + 1;
+        this.kv.set(key, String(n));
+        return n as T;
+      }
       case "GETDEL": {
         const v = this.kv.get(key) ?? null;
         this.kv.delete(key);
@@ -102,5 +109,22 @@ describe("Redis token and OAuth state stores", () => {
     await s.put("st", "ver");
     expect(await s.take("st")).toBe("ver");
     expect(await s.take("st")).toBeNull();
+  });
+});
+
+describe("Inbox version (cheap change detection for realtime refresh)", () => {
+  it("Redis version starts at 0 and increases on bump", async () => {
+    const v = new RedisInboxVersion(new FakeRedis());
+    expect(await v.get()).toBe("0");
+    await v.bump();
+    await v.bump();
+    expect(await v.get()).toBe("2");
+  });
+
+  it("in-memory version behaves the same", async () => {
+    const v = new InMemoryInboxVersion();
+    const before = await v.get();
+    await v.bump();
+    expect(await v.get()).not.toBe(before);
   });
 });
