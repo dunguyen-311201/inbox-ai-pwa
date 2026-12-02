@@ -8,6 +8,10 @@ import type { FaqEntryProps } from "@inbox/core";
  * placeholder: the bot never auto-sends an answer that still has one, it only offers it to
  * staff as a suggestion. Fill them in from the app (Chatbot FAQ) or with PUT /api/faq.
  */
+/** Default business context for AI reply suggestions (BUSINESS_CONTEXT / app settings). */
+export const AURA_CLINIC_CONTEXT =
+  'Aura Clinic, phòng khám da liễu – thẩm mỹ tại [ĐỊA CHỈ], Quận 7, TP.HCM. Mở cửa [GIỜ MỞ CỬA]. Dịch vụ: trị mụn, trị nám/tàn nhang, triệt lông, [DỊCH VỤ KHÁC]. Liệu trình do bác sĩ chỉ định sau buổi soi da [MIỄN PHÍ / GIÁ]. Không chẩn đoán, không hứa hẹn kết quả qua tin nhắn; câu hỏi về triệu chứng, thuốc, biến chứng thì mời khách gặp bác sĩ. Thanh toán: [TIỀN MẶT, CHUYỂN KHOẢN, THẺ, TRẢ GÓP]. Xưng "Aura Clinic", gọi khách là "bạn", lịch sự, có "dạ/ạ".';
+
 export const AURA_CLINIC_FAQ: FaqEntryProps[] = [
   // ---- Đặt lịch ----
   {
