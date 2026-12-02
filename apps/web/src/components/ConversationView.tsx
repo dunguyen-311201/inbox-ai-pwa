@@ -1,9 +1,37 @@
 import { type Conversation, HANDOFF_LABELS, TONE_LABELS } from "@inbox/core";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { timeAgo } from "../format";
 import { Avatar, CategoryBadge, ChannelBadge, PriorityBadge, SentimentLabel } from "./Badges";
 import { Icon } from "./Icons";
 import { useChatFeed } from "./useChatFeed";
+
+/** Emojis shops actually use when chatting with customers. */
+const EMOJIS = [
+  "😊",
+  "🙏",
+  "❤️",
+  "🥰",
+  "😍",
+  "👍",
+  "👋",
+  "🤗",
+  "😂",
+  "😅",
+  "😘",
+  "🌸",
+  "✨",
+  "🎉",
+  "🎁",
+  "💖",
+  "🔥",
+  "💯",
+  "✅",
+  "📍",
+  "📞",
+  "⏰",
+  "💬",
+  "🌿",
+];
 
 interface Props {
   conversation: Conversation;
@@ -41,7 +69,23 @@ export function AiCard({ conversation: c }: { conversation: Conversation }) {
 
 export function ConversationView({ conversation: c, busy, onBack, onSuggest, onSend }: Props) {
   const [draft, setDraft] = useState("");
+  const [showEmoji, setShowEmoji] = useState(false);
+  const boxRef = useRef<HTMLTextAreaElement>(null);
   const feed = useChatFeed(c.id, c.messages);
+
+  // Insert at the caret (or replace the selection), then put the caret after the emoji.
+  const insertEmoji = (emoji: string) => {
+    const box = boxRef.current;
+    const start = box?.selectionStart ?? draft.length;
+    const end = box?.selectionEnd ?? draft.length;
+    const next = draft.slice(0, start) + emoji + draft.slice(end);
+    setDraft(next.slice(0, 1000));
+    setShowEmoji(false);
+    requestAnimationFrame(() => {
+      box?.focus();
+      box?.setSelectionRange(start + emoji.length, start + emoji.length);
+    });
+  };
 
   const send = () => {
     if (!draft.trim()) return;
@@ -135,8 +179,27 @@ export function ConversationView({ conversation: c, busy, onBack, onSuggest, onS
             ))}
           </section>
         )}
+        {showEmoji && (
+          <div className="emoji-grid" role="group" aria-label="Emoji">
+            {EMOJIS.map((e) => (
+              <button type="button" key={e} aria-label={e} onClick={() => insertEmoji(e)}>
+                {e}
+              </button>
+            ))}
+          </div>
+        )}
         <div className="composer">
+          <button
+            type="button"
+            className={`emoji-btn ${showEmoji ? "on" : ""}`}
+            aria-label="Chèn emoji"
+            aria-expanded={showEmoji}
+            onClick={() => setShowEmoji((v) => !v)}
+          >
+            <Icon.Smile />
+          </button>
           <textarea
+            ref={boxRef}
             aria-label="Câu trả lời"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}

@@ -174,6 +174,7 @@ export class AutoReplyToCustomer {
       const { externalMessageId } = await this.gateway.send({
         channel: conversation.channel,
         recipientExternalId: conversation.customer.externalId,
+        typing: true,
         text,
         ...(buttons
           ? {
@@ -223,6 +224,7 @@ export class AutoReplyToCustomer {
     const { externalMessageId } = await this.gateway.send({
       channel: conversation.channel,
       recipientExternalId: conversation.customer.externalId,
+      typing: true,
       text,
       ...(followUps.length && buttons
         ? {
@@ -252,6 +254,7 @@ export class AutoReplyToCustomer {
         const { externalMessageId } = await this.gateway.send({
           channel: conversation.channel,
           recipientExternalId: conversation.customer.externalId,
+          typing: true,
           text: message.trim(),
         });
         conversation.reply(

@@ -78,24 +78,65 @@ const GRAPH = "https://graph.facebook.com";
 type GraphError = { error?: { message?: string } };
 
 /** Messenger Send API. Needs a Page access token with pages_messaging permission. */
+/** How long the bot "types" on Messenger before its reply: short, a bit longer for long answers. */
+export const messengerTypingMs = (text: string) => Math.min(2000, 600 + text.length * 8);
+
+export interface MessengerGatewayOptions {
+  /** Injected in tests; defaults to setTimeout. */
+  sleep?: (ms: number) => Promise<void>;
+  typingMs?: (text: string) => number;
+}
+
 export class MessengerGateway implements Pick<ChannelGateway, "send"> {
+  private readonly sleep: (ms: number) => Promise<void>;
+  private readonly typingMs: (text: string) => number;
+
   constructor(
     private readonly pageAccessToken: string,
     private readonly fetchImpl: typeof fetch = (...a) => fetch(...a),
     private readonly graphVersion = "v21.0",
-  ) {}
+    options: MessengerGatewayOptions = {},
+  ) {
+    this.sleep = options.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+    this.typingMs = options.typingMs ?? messengerTypingMs;
+  }
+
+  /** Sender actions (mark_seen, typing_on) are cosmetic: failures never block the reply. */
+  private async senderAction(recipientExternalId: string, action: "mark_seen" | "typing_on") {
+    try {
+      await this.fetchImpl(`${GRAPH}/${this.graphVersion}/me/messages`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${this.pageAccessToken}`,
+        },
+        body: JSON.stringify({ recipient: { id: recipientExternalId }, sender_action: action }),
+      });
+    } catch {
+      // ignore
+    }
+  }
 
   async send({
     recipientExternalId,
     text,
     quickReplies,
     buttons,
+    typing,
   }: {
     recipientExternalId: string;
     text: string;
     quickReplies?: QuickReply[];
     buttons?: LinkButton[];
+    typing?: boolean;
   }) {
+    if (typing) {
+      // Like a person: read the message, start typing, then answer. Messenger clears the
+      // indicator when the message arrives.
+      await this.senderAction(recipientExternalId, "mark_seen");
+      await this.senderAction(recipientExternalId, "typing_on");
+      await this.sleep(this.typingMs(text));
+    }
     // Button templates allow 640 characters and 3 buttons; longer answers carry the link as text.
     const useTemplate = Boolean(buttons?.length) && text.length <= 640;
     const body =
