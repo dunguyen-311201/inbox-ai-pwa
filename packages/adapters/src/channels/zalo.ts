@@ -1,4 +1,5 @@
 import type { Customer, IncomingMessage } from "@inbox/core";
+import { safeEqual, sha256, toBase64Url, toHex } from "./crypto";
 
 /** Placeholder text for non-text user events so the agent still sees them in the inbox. */
 const ATTACHMENT_TEXT: Record<string, string> = {
@@ -45,24 +46,6 @@ export function parseZaloWebhook(body: unknown): IncomingMessage[] {
 // ---------------------------------------------------------------------------
 // Webhook signature
 // ---------------------------------------------------------------------------
-
-const toHex = (buf: ArrayBuffer) =>
-  [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
-
-const toBase64Url = (buf: ArrayBuffer) => {
-  let s = "";
-  for (const b of new Uint8Array(buf)) s += String.fromCharCode(b);
-  return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-};
-
-const sha256 = (text: string) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-
-function safeEqual(a: string, b: string) {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
-}
 
 /**
  * Zalo signs each webhook with header `X-ZEvent-Signature: mac=<hex>` where

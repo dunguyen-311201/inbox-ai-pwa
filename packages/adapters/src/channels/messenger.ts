@@ -1,10 +1,25 @@
-import type { ChannelGateway, IncomingMessage } from "@inbox/core";
+import type { ChannelGateway, Customer, IncomingMessage } from "@inbox/core";
+import { hmacSha256Hex, safeEqual } from "./crypto";
 
 interface MessengerEvent {
   sender?: { id?: string };
   timestamp?: number;
-  message?: { mid?: string; text?: string; is_echo?: boolean };
+  message?: {
+    mid?: string;
+    text?: string;
+    is_echo?: boolean;
+    attachments?: { type?: string }[];
+  };
 }
+
+const ATTACHMENT_TEXT: Record<string, string> = {
+  image: "[Hình ảnh]",
+  video: "[Video]",
+  audio: "[Tin nhắn thoại]",
+  file: "[Tệp đính kèm]",
+  location: "[Vị trí]",
+  fallback: "[Liên kết]",
+};
 
 /**
  * Anti-corruption layer: Meta Messenger Platform webhook → IncomingMessage[].
@@ -17,7 +32,10 @@ export function parseMessengerWebhook(body: unknown): IncomingMessage[] {
   for (const entry of b.entry) {
     for (const ev of entry.messaging ?? []) {
       const m = ev.message;
-      if (!m || m.is_echo || !m.text || !m.mid || !ev.sender?.id) continue;
+      if (!m || m.is_echo || !m.mid || !ev.sender?.id) continue;
+      const type = m.attachments?.[0]?.type;
+      const text = m.text?.trim() || (type ? (ATTACHMENT_TEXT[type] ?? "[Tệp đính kèm]") : "");
+      if (!text) continue;
       out.push({
         channel: "messenger",
         externalMessageId: m.mid,
@@ -25,7 +43,7 @@ export function parseMessengerWebhook(body: unknown): IncomingMessage[] {
           externalId: ev.sender.id,
           displayName: `Khách Messenger ${ev.sender.id.slice(-4)}`,
         },
-        text: m.text,
+        text,
         sentAt: new Date(ev.timestamp ?? Date.now()),
       });
     }
@@ -33,29 +51,79 @@ export function parseMessengerWebhook(body: unknown): IncomingMessage[] {
   return out;
 }
 
+/** Meta signs webhooks with `X-Hub-Signature-256: sha256=HMAC_SHA256(app secret, raw body)`. */
+export async function verifyMessengerSignature(input: {
+  appSecret: string;
+  rawBody: string;
+  signature: string;
+}): Promise<boolean> {
+  const given = input.signature
+    .trim()
+    .replace(/^sha256=/i, "")
+    .toLowerCase();
+  if (!given) return false;
+  return safeEqual(given, await hmacSha256Hex(input.appSecret, input.rawBody));
+}
+
+const GRAPH = "https://graph.facebook.com";
+
+type GraphError = { error?: { message?: string } };
+
 /** Messenger Send API. Needs a Page access token with pages_messaging permission. */
 export class MessengerGateway implements Pick<ChannelGateway, "send"> {
   constructor(
     private readonly pageAccessToken: string,
-    private readonly fetchImpl: typeof fetch = fetch,
+    private readonly fetchImpl: typeof fetch = (...a) => fetch(...a),
     private readonly graphVersion = "v21.0",
   ) {}
 
   async send({ recipientExternalId, text }: { recipientExternalId: string; text: string }) {
-    const res = await this.fetchImpl(
-      `https://graph.facebook.com/${this.graphVersion}/me/messages?access_token=${encodeURIComponent(this.pageAccessToken)}`,
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          recipient: { id: recipientExternalId },
-          messaging_type: "RESPONSE",
-          message: { text },
-        }),
+    const res = await this.fetchImpl(`${GRAPH}/${this.graphVersion}/me/messages`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${this.pageAccessToken}`,
       },
-    );
-    if (!res.ok) throw new Error(`Messenger send failed: ${res.status}`);
-    const json = (await res.json()) as { message_id?: string };
+      body: JSON.stringify({
+        recipient: { id: recipientExternalId },
+        messaging_type: "RESPONSE",
+        message: { text },
+      }),
+    });
+    const json = (await res.json().catch(() => ({}))) as GraphError & { message_id?: string };
+    if (!res.ok || json.error) {
+      throw new Error(`Messenger send failed: ${json.error?.message ?? res.status}`);
+    }
     return { externalMessageId: json.message_id ?? "" };
+  }
+}
+
+/** Looks up the customer's name/picture by PSID so the inbox shows real names. */
+export class MessengerProfileClient {
+  constructor(
+    private readonly pageAccessToken: string,
+    private readonly fetchImpl: typeof fetch = (...a) => fetch(...a),
+    private readonly graphVersion = "v21.0",
+  ) {}
+
+  async lookup(psid: string): Promise<Omit<Customer, "externalId"> | null> {
+    try {
+      const url = new URL(`${GRAPH}/${this.graphVersion}/${encodeURIComponent(psid)}`);
+      url.searchParams.set("fields", "first_name,last_name,profile_pic");
+      const res = await this.fetchImpl(url.toString(), {
+        headers: { authorization: `Bearer ${this.pageAccessToken}` },
+      });
+      const j = (await res.json().catch(() => ({}))) as GraphError & {
+        first_name?: string;
+        last_name?: string;
+        profile_pic?: string;
+      };
+      // Vietnamese order: family name first.
+      const name = [j.last_name, j.first_name].filter(Boolean).join(" ").trim();
+      if (!res.ok || j.error || !name) return null;
+      return { displayName: name, ...(j.profile_pic ? { avatarUrl: j.profile_pic } : {}) };
+    } catch {
+      return null;
+    }
   }
 }

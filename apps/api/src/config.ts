@@ -5,6 +5,7 @@ import {
   InMemoryOAuthStateStore,
   InMemoryZaloTokenStore,
   MessengerGateway,
+  MessengerProfileClient,
   MockChannelGateway,
   RedisConversationRepository,
   type RedisLike,
@@ -158,6 +159,7 @@ export function depsFromEnv(env: Env = process.env): AppDeps {
   const templates = new TemplateReplySuggester();
   const redis = wireRedis(env);
   const zalo = wireZalo(env, redis);
+  const pageToken = env.MESSENGER_PAGE_ACCESS_TOKEN?.trim();
   const zaloGateway = zalo?.tokens
     ? new ZaloGateway(zalo.tokens)
     : env.ZALO_OA_ACCESS_TOKEN
@@ -172,9 +174,7 @@ export function depsFromEnv(env: Env = process.env): AppDeps {
     suggester: ai.suggester ? new FallbackSuggester(ai.suggester, templates, log) : templates,
     gateway: new CompositeChannelGateway(
       {
-        ...(env.MESSENGER_PAGE_ACCESS_TOKEN
-          ? { messenger: new MessengerGateway(env.MESSENGER_PAGE_ACCESS_TOKEN) }
-          : {}),
+        ...(pageToken ? { messenger: new MessengerGateway(pageToken) } : {}),
         ...(zaloGateway ? { zalo: zaloGateway } : {}),
       },
       new MockChannelGateway(),
@@ -189,5 +189,15 @@ export function depsFromEnv(env: Env = process.env): AppDeps {
     ...(redis ? { repo: new RedisConversationRepository(redis) } : {}),
     inbox: redis ? "redis" : "memory",
     ...(zalo ? { zalo } : {}),
+    ...(pageToken
+      ? {
+          messenger: {
+            profiles: new MessengerProfileClient(pageToken),
+            ...(env.MESSENGER_APP_SECRET?.trim()
+              ? { appSecret: env.MESSENGER_APP_SECRET.trim() }
+              : {}),
+          },
+        }
+      : {}),
   };
 }
