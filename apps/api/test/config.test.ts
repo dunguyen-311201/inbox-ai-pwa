@@ -66,3 +66,15 @@ describe("depsFromEnv business context", () => {
     expect(depsFromEnv({ BUSINESS_CONTEXT: "Shop X" }).businessContext).toBe("Shop X");
   });
 });
+
+describe("depsFromEnv AI classification cache", () => {
+  it("caches AI classifications in Redis when Redis is configured", () => {
+    const d = depsFromEnv({
+      GEMINI_API_KEY: "g",
+      UPSTASH_REDIS_REST_URL: "https://x.upstash.io",
+      UPSTASH_REDIS_REST_TOKEN: "t",
+    });
+    const primary = (d.classifier as unknown as { primary: object }).primary;
+    expect(primary.constructor.name).toBe("CachedClassifier");
+  });
+});
