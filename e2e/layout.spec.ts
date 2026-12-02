@@ -18,10 +18,10 @@ test("list header covers the full width while the list scrolls under it", async 
     page.locator(".pane-list .topbar").boundingBox(),
     page.locator(".pane-list").boundingBox(),
   ]);
-  expect(header && list).toBeTruthy();
-  expect(Math.round(header!.x)).toBe(Math.round(list!.x));
+  if (!header || !list) throw new Error("list pane or header not rendered");
+  expect(Math.round(header.x)).toBe(Math.round(list.x));
   // The pane may have a 1px border on desktop.
-  expect(Math.abs(header!.width - list!.width)).toBeLessThanOrEqual(1);
+  expect(Math.abs(header.width - list.width)).toBeLessThanOrEqual(1);
 });
 
 test("category filter chips sit in one horizontal row", async ({ page }) => {

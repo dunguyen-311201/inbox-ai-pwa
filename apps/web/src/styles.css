@@ -153,7 +153,9 @@ p {
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  padding: calc(14px + env(safe-area-inset-top)) 0 10px;
+  /* Bleed over the pane's side padding so rows never peek out beside the sticky header. */
+  margin: 0 -16px;
+  padding: calc(14px + env(safe-area-inset-top)) 16px 10px;
 }
 .topbar h1,
 .page-head h1 {
@@ -640,7 +642,9 @@ time {
   background: var(--bg);
   border-top: 1px solid var(--line-soft);
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* One equal column per tab, however many tabs there are. */
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
 }
 .tabbar button {
   background: none;
@@ -1291,6 +1295,9 @@ fieldset.chips {
   margin: 0;
   padding: 0 0 2px;
   min-width: 0;
+  /* The generic fieldset rule stacks children; filter chips scroll sideways instead. */
+  flex-direction: row;
+  gap: 6px;
 }
 
 /* ---------- Chatbot FAQ ---------- */
