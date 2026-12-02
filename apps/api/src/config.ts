@@ -1,6 +1,7 @@
 import {
   AURA_CLINIC_CONTEXT,
   AURA_CLINIC_FAQ,
+  CachedClassifier,
   CachedFaqMatcher,
   ClinicSafetyPolicy,
   CompositeChannelGateway,
@@ -217,7 +218,17 @@ export function depsFromEnv(env: Env = process.env): AppDeps {
     aiEnabled: ai.provider !== "none",
     provider: ai.provider,
     model: ai.model,
-    classifier: ai.classifier ? new FallbackClassifier(ai.classifier, rules, log) : rules,
+    classifier: ai.classifier
+      ? new FallbackClassifier(
+          redis
+            ? new CachedClassifier(ai.classifier, redis, {
+                namespace: `${ai.provider}-${ai.model}`,
+              })
+            : ai.classifier,
+          rules,
+          log,
+        )
+      : rules,
     suggester: ai.suggester ? new FallbackSuggester(ai.suggester, templates, log) : templates,
     gateway: new CompositeChannelGateway(
       {
