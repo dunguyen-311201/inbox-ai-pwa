@@ -27,6 +27,12 @@ export const Icon = {
       <path d="M3 12h4l3-7 4 14 3-7h4" />
     </svg>
   ),
+  Bot: () => (
+    <svg {...base}>
+      <rect x="4" y="8" width="16" height="12" rx="3" />
+      <path d="M12 4v4M9 13h.01M15 13h.01M9.5 17h5" />
+    </svg>
+  ),
   Settings: () => (
     <svg {...base}>
       <circle cx="12" cy="12" r="3" />

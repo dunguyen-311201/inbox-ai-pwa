@@ -23,7 +23,9 @@ describe("ChatbotApi", () => {
     await api.saveFaq([]);
     expect(calls[0]?.url).toBe("/api/faq");
     expect(calls[0]?.init?.method).toBe("PUT");
-    expect((calls[0]?.init?.headers as Record<string, string>)["x-admin-token"]).toBe("tok");
+    expect((calls[0]?.init?.headers as Record<string, string> | undefined)?.["x-admin-token"]).toBe(
+      "tok",
+    );
     await api.saveSettings({ enabled: true, threshold: 0.8, handoffMessage: "" });
     expect(calls[1]?.url).toBe("/api/chatbot/settings");
   });
