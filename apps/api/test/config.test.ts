@@ -59,3 +59,10 @@ describe("depsFromEnv FAQ chatbot", () => {
     expect(d.chatbot?.faq.constructor.name).toBe("RedisFaqStore");
   });
 });
+
+describe("depsFromEnv business context", () => {
+  it("uses the Aura Clinic context unless BUSINESS_CONTEXT is set", () => {
+    expect(depsFromEnv({}).businessContext).toMatch(/Aura Clinic/);
+    expect(depsFromEnv({ BUSINESS_CONTEXT: "Shop X" }).businessContext).toBe("Shop X");
+  });
+});
