@@ -224,6 +224,28 @@ describe("AutoReplyToCustomer", () => {
     expect((await repo.findById("conv-1"))?.handoff?.reason).toBe("repeated_question");
   });
 
+  it("answers the same question again once some time has passed (e.g. a greeting next day)", async () => {
+    await seed("mấy giờ mở cửa");
+    const uc = make(new StubMatcher({ entryId: "hours", confidence: 0.9, source: "keyword" }));
+    await uc.execute({ conversationId: "conv-1" });
+    clock.current = new Date(clock.current.getTime() + 2 * 3_600_000);
+    const c = await repo.findById("conv-1");
+    c?.receiveCustomerMessage({ id: "mid-2", text: "mấy giờ mở cửa", sentAt: clock.now() });
+    if (c) await repo.save(c);
+    expect(await uc.execute({ conversationId: "conv-1" })).toMatchObject({ action: "replied" });
+  });
+
+  it("ignores a re-delivered webhook for a message that was already answered", async () => {
+    await seed("mấy giờ mở cửa");
+    const uc = make(new StubMatcher({ entryId: "hours", confidence: 0.9, source: "keyword" }));
+    await uc.execute({ conversationId: "conv-1" });
+    expect(await uc.execute({ conversationId: "conv-1" })).toEqual({
+      action: "skipped",
+      reason: "already_answered",
+    });
+    expect(gateway.sent).toHaveLength(1);
+  });
+
   it("stays quiet while a human owns the conversation", async () => {
     const c = await seed("mấy giờ mở cửa");
     c.requestHuman("medical", clock.now());

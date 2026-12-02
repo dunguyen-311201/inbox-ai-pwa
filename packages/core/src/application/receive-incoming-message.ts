@@ -21,7 +21,11 @@ export class ReceiveIncomingMessage {
     private readonly ids: IdGenerator,
   ) {}
 
-  async execute(input: IncomingMessage): Promise<ReceiveResult> {
+  /**
+   * `classify: false` stores the message only, so callers (webhooks) can show it and
+   * auto-reply first, then call again to classify (re-delivery is idempotent).
+   */
+  async execute(input: IncomingMessage, opts: { classify?: boolean } = {}): Promise<ReceiveResult> {
     let conversation = await this.repo.findByChannelCustomer(
       input.channel,
       input.customer.externalId,
@@ -41,6 +45,10 @@ export class ReceiveIncomingMessage {
     });
 
     let classificationError: string | undefined;
+    if (opts.classify === false) {
+      await this.repo.save(conversation);
+      return { conversation };
+    }
     try {
       const classification = await this.classifier.classify({
         text: input.text,

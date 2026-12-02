@@ -22,9 +22,13 @@ import type {
 
 export const FAQ_PAYLOAD_PREFIX = "FAQ:";
 
+/** Asking the same FAQ again within this window means the bot's answer did not help. */
+export const REPEAT_WINDOW_MS = 30 * 60_000;
+
 export type SkipReason =
   | "disabled"
   | "no_message"
+  | "already_answered"
   | "human_handling"
   | "outside_window"
   | "no_match"
@@ -70,6 +74,10 @@ export class AutoReplyToCustomer {
       return { action: "skipped", reason: "no_message" };
     }
     if (conversation.handoff) return { action: "skipped", reason: "human_handling" };
+    // Webhooks can be delivered twice: answer each customer message at most once.
+    if (conversation.messages.at(-1)?.direction === "outbound") {
+      return { action: "skipped", reason: "already_answered" };
+    }
     if (!isWithinReplyWindow(conversation.channel, last.sentAt, this.clock.now())) {
       return { action: "skipped", reason: "outside_window" };
     }
@@ -98,7 +106,13 @@ export class AutoReplyToCustomer {
     }
 
     // Asking the same thing again after the bot answered means the answer did not help.
-    if (conversation.botAnswered(entry.id) && match.source !== "quick_reply") {
+    if (
+      match.source !== "quick_reply" &&
+      conversation.botAnsweredSince(
+        entry.id,
+        new Date(this.clock.now().getTime() - REPEAT_WINDOW_MS),
+      )
+    ) {
       return this.handOver(conversation, "repeated_question", settings.handoffMessage);
     }
 

@@ -37,6 +37,8 @@ Chọn phương án 3.
 - FAQ mẫu Aura Clinic nằm ở `packages/adapters/src/faq/aura-clinic-faq.ts`; thông tin thật của
   phòng khám để dạng ô trống.
 
+- Phân loại tin bằng AI cũng được cache (`CachedClassifier`, khóa `cls:<provider-model>:<câu đã chuẩn hóa>`, TTL 7 ngày); chỉ cache kết quả của AI, không cache kết quả dự phòng theo luật.
+
 ## Hệ quả
 - Câu hỏi lặp lại tốn 1 lệnh Redis thay vì 1 lần gọi LLM; câu khớp từ khóa chắc chắn không gọi LLM.
 - Câu gửi khách luôn kiểm soát được; rủi ro y khoa đi qua người.
