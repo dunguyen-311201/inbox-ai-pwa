@@ -109,4 +109,9 @@ Không có API DM công khai. Lựa chọn: (a) đăng ký TikTok Shop Partner (
 | `ZALO_OA_ACCESS_TOKEN` / `ZALO_OA_REFRESH_TOKEN` | Không | – | Token khởi đầu (thay cho `/api/zalo/connect`) |
 | `ZALO_REDIRECT_URI` | Không | `https://<host>/api/zalo/oauth/callback` | Ghi đè callback OAuth |
 | `ZALO_SITE_VERIFICATION` | Không | – | Giá trị thẻ meta xác thực domain Zalo (lúc build) |
+| `AUTO_REPLY_ENABLED` | Không | `false` | Bật chatbot FAQ tự trả lời (đổi được trong app, tab Chatbot) |
+| `AUTO_REPLY_THRESHOLD` | Không | 0.75 | Độ tin cậy tối thiểu để bot tự gửi |
+| `AUTO_REPLY_HANDOFF_MESSAGE` | Không | câu mặc định | Tin gửi khách khi chuyển nhân viên (rỗng = không gửi) |
+| `FAQ_CACHE_TTL_SECONDS` | Không | 604800 | Thời gian cache câu hỏi → FAQ trên Redis |
+| `ADMIN_TOKEN` | Nên có | – | Bảo vệ `PUT /api/faq` và `/api/chatbot/settings` |
 | `PORT` | Không | 8787 | Server Node/Docker |

@@ -1,4 +1,5 @@
 export * from "./application/archive-conversation";
+export * from "./application/auto-reply";
 export * from "./application/generate-reply-suggestions";
 export * from "./application/get-inbox-stats";
 export * from "./application/list-inbox";
@@ -10,5 +11,6 @@ export * from "./domain/classification";
 export * from "./domain/conversation";
 export * from "./domain/errors";
 export * from "./domain/events";
+export * from "./domain/faq";
 export * from "./domain/message";
 export * from "./domain/reply-suggestion";

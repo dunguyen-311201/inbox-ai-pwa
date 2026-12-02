@@ -1281,3 +1281,178 @@ fieldset.chips {
   padding: 0 0 2px;
   min-width: 0;
 }
+
+/* ---------- Chatbot FAQ ---------- */
+.cb-status {
+  font-size: 13px;
+  color: var(--muted);
+}
+.cb-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface-2);
+}
+.cb-switch {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  min-height: 44px;
+  cursor: pointer;
+}
+.cb-switch input {
+  width: 22px;
+  height: 22px;
+  margin-top: 2px;
+  accent-color: var(--ai);
+}
+.cb-switch span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cb-switch small,
+.cb-hint {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.field input[type="range"] {
+  padding: 0;
+  min-height: 44px;
+  accent-color: var(--ai);
+}
+.cb-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.cb-stats div {
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+.cb-stats strong {
+  font-size: 22px;
+  color: var(--ai);
+}
+.cb-stats small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.cb-try {
+  display: flex;
+  gap: 8px;
+}
+.cb-try input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  color: var(--text);
+  font-size: 15px;
+}
+.cb-result {
+  font-size: 14px;
+  line-height: 1.45;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cb-result small {
+  color: var(--muted);
+}
+.cb-result.ok small {
+  color: var(--ok);
+}
+.cb-result.warn {
+  color: var(--hot-text);
+}
+.cb-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cb-chip {
+  border: 1px solid var(--messenger);
+  color: var(--messenger-soft);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 13px;
+}
+.cb-faq-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.cb-faq-head h3 {
+  font-size: 16px;
+}
+.cb-topic {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.cb-topic h4 {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+.cb-faq {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.cb-faq-q {
+  width: 100%;
+  min-height: 44px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font-size: 14px;
+}
+.cb-faq-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 0 12px 12px;
+}
+.bubble.outbound.bot {
+  background: var(--surface-2);
+  color: var(--text);
+  border: 1px solid var(--ai);
+}
+.bubble.outbound.bot time {
+  color: var(--muted);
+}
+.bubble .by-bot {
+  display: block;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ai);
+  margin-bottom: 2px;
+}
+.handoff-banner {
+  margin: 0 16px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--hot-soft);
+  color: var(--hot-text);
+  font-size: 14px;
+}

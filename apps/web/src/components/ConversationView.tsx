@@ -1,4 +1,4 @@
-import { type Conversation, TONE_LABELS } from "@inbox/core";
+import { type Conversation, HANDOFF_LABELS, TONE_LABELS } from "@inbox/core";
 import { useEffect, useRef, useState } from "react";
 import { timeAgo } from "../format";
 import { Avatar, CategoryBadge, ChannelBadge, PriorityBadge, SentimentLabel } from "./Badges";
@@ -67,10 +67,17 @@ export function ConversationView({ conversation: c, busy, onBack, onSuggest, onS
       </header>
 
       <AiCard conversation={c} />
+      {c.handoff && (
+        <p className="handoff-banner" role="status">
+          Bot đã chuyển cho nhân viên: {HANDOFF_LABELS[c.handoff.reason]}. Trả lời khách để tiếp
+          nhận hội thoại.
+        </p>
+      )}
 
       <div className="messages">
         {c.messages.map((m) => (
-          <div key={m.id} className={`bubble ${m.direction}`}>
+          <div key={m.id} className={`bubble ${m.direction} ${m.sentBy === "bot" ? "bot" : ""}`}>
+            {m.sentBy === "bot" && <span className="by-bot">Bot tự trả lời</span>}
             <p>{m.text}</p>
             <time>{timeAgo(m.sentAt)}</time>
           </div>

@@ -17,6 +17,12 @@ ANTHROPIC_API_KEY=sk-ant-... npm run dev:api   # API :8787, web tự proxy /api
 ```
 Hoặc mở Cài đặt trong app → "Claude trực tiếp" → dán key (chỉ lưu trên máy bạn).
 
+## Chatbot FAQ (demo Aura Clinic)
+Tab **Chatbot**: bật tự trả lời, thử câu hỏi, sửa bộ FAQ mẫu của phòng khám da liễu (giá, địa chỉ,
+giờ… để ô `[[...]]` cho phòng khám điền). Tin Messenger khớp FAQ được trả lời ngay kèm nút gợi ý
+câu hỏi liên quan; câu hỏi lặp lại lấy từ cache Redis, không gọi lại AI; biến chứng, câu hỏi y khoa,
+mặc cả giá được chuyển nhân viên. Xem [ADR-0015](docs/adr/0015-faq-chatbot-auto-reply.md).
+
 ## Kiểm thử
 ```bash
 npm test           # unit + contract (Vitest, ~70 test)

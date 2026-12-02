@@ -100,3 +100,38 @@ describe("MessengerProfileClient", () => {
     expect(await p.lookup("P2")).toBeNull();
   });
 });
+
+describe("Messenger quick replies (chatbot follow-up questions)", () => {
+  it("sends follow-up questions as quick reply buttons", async () => {
+    const fetchImpl = vi.fn(async () => ok({ message_id: "m.1" }));
+    const gw = new MessengerGateway("PAGE", fetchImpl);
+    await gw.send({
+      recipientExternalId: "psid",
+      text: "Dạ phòng khám mở cửa 9h ạ",
+      quickReplies: [{ title: "Địa chỉ", payload: "FAQ:address" }],
+    });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).message).toEqual({
+      text: "Dạ phòng khám mở cửa 9h ạ",
+      quick_replies: [{ content_type: "text", title: "Địa chỉ", payload: "FAQ:address" }],
+    });
+  });
+
+  it("maps a tapped quick reply's payload", () => {
+    const [m] = parseMessengerWebhook({
+      object: "page",
+      entry: [
+        {
+          messaging: [
+            {
+              sender: { id: "P1" },
+              timestamp: 1,
+              message: { mid: "m1", text: "Địa chỉ", quick_reply: { payload: "FAQ:address" } },
+            },
+          ],
+        },
+      ],
+    });
+    expect(m?.quickReplyPayload).toBe("FAQ:address");
+  });
+});

@@ -1,6 +1,7 @@
 import type { Channel } from "../domain/channel";
 import type { Classification } from "../domain/classification";
 import type { Conversation, Customer } from "../domain/conversation";
+import type { FaqEntry, FaqKnowledgeBase, HandoffReason } from "../domain/faq";
 import type { Message } from "../domain/message";
 import type { ReplySuggestion } from "../domain/reply-suggestion";
 
@@ -42,7 +43,14 @@ export interface ChannelGateway {
     channel: Channel;
     recipientExternalId: string;
     text: string;
+    /** Tappable follow-up questions, on channels that support them (Messenger). */
+    quickReplies?: QuickReply[];
   }): Promise<{ externalMessageId: string }>;
+}
+
+export interface QuickReply {
+  title: string;
+  payload: string;
 }
 
 export interface Clock {
@@ -60,4 +68,51 @@ export interface IncomingMessage {
   customer: Customer;
   text: string;
   sentAt: Date;
+  /** Payload of a tapped quick reply button (e.g. `FAQ:address`). */
+  quickReplyPayload?: string;
+}
+
+// ---- FAQ chatbot ----
+
+/** Driven port: the clinic-approved FAQ. Every edit yields a new version (cache key). */
+export interface FaqStore {
+  load(): Promise<{ version: string; kb: FaqKnowledgeBase }>;
+  replace(entries: readonly FaqEntry[]): Promise<{ version: string }>;
+}
+
+export interface FaqMatch {
+  entryId: string;
+  /** 0..1 */
+  confidence: number;
+  /** keyword, ai, cache, quick_reply… (for diagnostics and stats). */
+  source: string;
+}
+
+/** Driven port: find the FAQ entry a customer message asks about (keywords, LLM, cache…). */
+export interface FaqMatcher {
+  match(input: {
+    text: string;
+    entries: readonly FaqEntry[];
+    version: string;
+  }): Promise<FaqMatch | null>;
+}
+
+export type SafetyVerdict = { handoff: true; reason: HandoffReason } | { handoff: false };
+
+/** Driven port: decides when a message must go to a person instead of the bot. */
+export interface SafetyPolicy {
+  assess(text: string): SafetyVerdict;
+}
+
+export interface AutoReplySettings {
+  enabled: boolean;
+  /** Minimum match confidence (0..1) to answer without a person. */
+  threshold: number;
+  /** Sent once when handing over to a person; empty = send nothing. */
+  handoffMessage: string;
+}
+
+export interface AutoReplySettingsStore {
+  get(): Promise<AutoReplySettings>;
+  save(settings: AutoReplySettings): Promise<void>;
 }

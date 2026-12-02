@@ -65,12 +65,17 @@ export function ConversationList({ conversations, selectedId, onOpen }: Props) {
                   <time>{timeAgo(c.lastMessageAt)}</time>
                 </span>
                 <span className="preview">
-                  {last?.direction === "outbound" ? "Bạn: " : ""}
+                  {last?.direction === "outbound"
+                    ? last.sentBy === "bot"
+                      ? "Bot: "
+                      : "Bạn: "
+                    : ""}
                   {last?.text}
                 </span>
                 <span className="conv-tags">
                   {c.classification?.isUrgent() && <span className="tag hot">GẤP</span>}
                   {c.classification && <CategoryBadge category={c.classification.category} />}
+                  {c.handoff && <span className="tag hot">Cần nhân viên</span>}
                   {c.status === "replied" && <span className="tag ok">Đã trả lời</span>}
                   {c.suggestions.length > 0 && (
                     <span className="ai-ready">

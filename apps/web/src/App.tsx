@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { ChatbotSheet } from "./components/ChatbotSheet";
 import { ConversationList, WaitingRow } from "./components/ConversationList";
 import { ConversationView } from "./components/ConversationView";
 import { Filters } from "./components/Filters";
@@ -19,6 +20,7 @@ export function App() {
   const [settings, setSettings] = useState<Settings>(() => loadSettings() ?? DEFAULT_SETTINGS);
   const [serverAi, setServerAi] = useState<boolean | null>(null);
   const [showSettings, setShowSettings] = useState(false);
+  const [showChatbot, setShowChatbot] = useState(false);
   const inbox = useInbox(settings);
 
   // First run: if the deployed API has an AI key or a real inbox (Zalo…), switch to server mode.
@@ -162,6 +164,10 @@ export function App() {
           <Icon.Pulse />
           Nhịp shop
         </button>
+        <button type="button" onClick={() => setShowChatbot(true)}>
+          <Icon.Bot />
+          Chatbot
+        </button>
         <button type="button" onClick={() => setShowSettings(true)}>
           <Icon.Settings />
           Cài đặt
@@ -183,6 +189,10 @@ export function App() {
             setShowSettings(false);
           }}
         />
+      )}
+
+      {showChatbot && (
+        <ChatbotSheet apiBaseUrl={settings.apiBaseUrl} onClose={() => setShowChatbot(false)} />
       )}
 
       {inbox.toast && (

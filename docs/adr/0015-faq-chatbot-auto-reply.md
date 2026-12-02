@@ -1,0 +1,51 @@
+# ADR-0015: Chatbot FAQ tự trả lời, cache câu trả lời trên Redis, chuyển nhân viên
+
+- Trạng thái: Chấp nhận
+- Ngày: 2026-12-02
+
+## Bối cảnh
+Demo cho phòng khám da liễu / thẩm mỹ "Aura Clinic" (Luồng 2 trong tài liệu thiết kế Marketing
+Automation): khách nhắn Messenger cần được trả lời ngay 24/7, nhưng AI chỉ được trả lời từ nội dung
+phòng khám đã duyệt, không chẩn đoán, không hứa kết quả, và phải chuyển người thật khi có biến chứng,
+phàn nàn, câu hỏi y khoa/thuốc, mặc cả giá hoặc khách hỏi lại cùng một ý. Gọi LLM cho mỗi tin nhắn
+tốn tiền và chậm, mà phần lớn câu hỏi lặp lại (giờ mở cửa, địa chỉ, giá).
+
+## Các phương án
+1. LLM sinh câu trả lời tự do (RAG): linh hoạt nhưng có thể bịa giá, nói sai chuyên môn.
+2. Chỉ so khớp từ khóa: rẻ, an toàn, nhưng hụt các cách hỏi khác.
+3. **FAQ đã duyệt + so khớp lai (từ khóa → LLM chỉ chọn id) + cache Redis**: câu gửi khách luôn
+   là câu phòng khám viết sẵn; LLM chỉ làm bộ định tuyến.
+
+## Quyết định
+Chọn phương án 3.
+- Core: value object `FaqEntry` / `FaqKnowledgeBase` (id duy nhất, follow-up tồn tại, nhãn nút
+  ≤ 20 ký tự theo giới hạn Messenger), `Conversation.requestHuman()` + tin nhắn `sentBy: "bot"`,
+  use case `AutoReplyToCustomer`. Ports mới: `FaqStore`, `FaqMatcher`, `SafetyPolicy`,
+  `AutoReplySettingsStore`; `ChannelGateway.send` nhận `quickReplies` tuỳ chọn.
+- Thứ tự quyết định: tắt → bỏ qua; đang chờ nhân viên → im lặng; quá cửa sổ trả lời của kênh
+  (Messenger 24 h) → bỏ qua; `ClinicSafetyPolicy` thấy rủi ro → chuyển nhân viên (gửi tin giữ chỗ
+  một lần); nút gợi ý `FAQ:<id>` → trả lời thẳng; còn lại → matcher.
+- Matcher: `CachedFaqMatcher(HybridFaqMatcher(KeywordFaqMatcher, LlmFaqMatcher))`. Khóa cache
+  `faq:match:<phiên bản FAQ>:<câu hỏi đã chuẩn hóa>` (bỏ dấu, hoa thường, dấu câu), TTL 7 ngày,
+  "không khớp" 1 giờ. Mỗi lần sửa FAQ, phiên bản tăng nên cache cũ tự vô hiệu, không cần xóa hàng loạt.
+- Không tự gửi khi độ tin cậy < ngưỡng hoặc câu trả lời còn ô `[[...]]`: câu FAQ được gắn làm
+  gợi ý cho nhân viên. Khách hỏi lại đúng FAQ bot vừa trả lời → chuyển nhân viên.
+- Sau mỗi câu trả lời, bot gợi ý câu hỏi liên quan: quick replies trên Messenger, danh sách text
+  trên kênh không có nút.
+- Tự trả lời mặc định TẮT (`AUTO_REPLY_ENABLED`), bật/tắt và sửa FAQ trong app (Chatbot) hoặc
+  `PUT /api/faq`, `PUT /api/chatbot/settings`, bảo vệ bằng `ADMIN_TOKEN` khi có đặt.
+- FAQ mẫu Aura Clinic nằm ở `packages/adapters/src/faq/aura-clinic-faq.ts`; thông tin thật của
+  phòng khám để dạng ô trống.
+
+## Hệ quả
+- Câu hỏi lặp lại tốn 1 lệnh Redis thay vì 1 lần gọi LLM; câu khớp từ khóa chắc chắn không gọi LLM.
+- Câu gửi khách luôn kiểm soát được; rủi ro y khoa đi qua người.
+- Phát hiện rủi ro bằng luật từ khóa có thể sót cách viết lạ; LLM matcher được dặn trả "none" cho
+  câu y khoa, và ngưỡng tin cậy là lớp chặn thứ hai.
+- Provider Claude chưa có `LlmFaqMatcher` (chưa có `StructuredLlm` cho Claude): khi dùng Claude,
+  matcher chỉ dùng từ khóa + cache.
+- Webhook xử lý đồng bộ (Vercel không chạy nền sau khi trả response); đủ nhanh với từ khóa/cache.
+
+## Khi nào xem lại
+Khi FAQ > ~200 câu (cân nhắc embeddings / vector search), khi cần hàng đợi (Upstash QStash) để trả
+lời ngoài request webhook, hoặc khi chuyển backend sang NestJS + Postgres (ADR-0006, ADR-0008).
