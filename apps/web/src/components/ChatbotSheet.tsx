@@ -10,6 +10,7 @@ import {
   ChatbotApi,
   type ChatbotStats,
   type FaqItem,
+  type StartersView,
   type TryResult,
 } from "../services/chatbot-api";
 
@@ -49,6 +50,7 @@ export function ChatbotSheet({ apiBaseUrl, onClose }: Props) {
   const [question, setQuestion] = useState("");
   const [tried, setTried] = useState<TryResult | null>(null);
   const [status, setStatus] = useState<string>("Đang tải…");
+  const [starters, setStarters] = useState<StartersView | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -58,6 +60,8 @@ export function ChatbotSheet({ apiBaseUrl, onClose }: Props) {
       setStats(st);
       setDirty(false);
       setStatus("");
+      // Optional: older servers have no starters endpoint.
+      api.starters().then(setStarters, () => setStarters(null));
     } catch (err) {
       setStatus(`Không kết nối được API chatbot: ${(err as Error).message}`);
     }
@@ -202,6 +206,36 @@ export function ChatbotSheet({ apiBaseUrl, onClose }: Props) {
           </form>
           {tried && <TryView result={tried} />}
         </section>
+
+        {starters && starters.starters.length > 0 && (
+          <section className="cb-card" aria-label="Câu hỏi gợi ý sẵn">
+            <h3>Câu hỏi gợi ý sẵn</h3>
+            <p className="cb-hint">
+              Khách mở Messenger là thấy sẵn các nút này, bấm là bot trả lời, không cần gõ. Câu được
+              hỏi nhiều nhất xếp trước.
+            </p>
+            <ol className="cb-starters">
+              {starters.starters.map((q) => (
+                <li key={q.id}>
+                  <span>{q.question}</span>
+                  {q.needsOwnerInput && <span className="tag hot">Cần điền</span>}
+                </li>
+              ))}
+            </ol>
+            <button
+              type="button"
+              className="ghost"
+              disabled={!starters.messenger}
+              onClick={() =>
+                run("Đang cập nhật Messenger…", async () => {
+                  await api.publishStarters();
+                })
+              }
+            >
+              {starters.messenger ? "Đưa lên Messenger" : "Cần kết nối Messenger để đưa lên"}
+            </button>
+          </section>
+        )}
 
         <div className="cb-faq-head">
           <h3>Câu hỏi thường gặp ({entries.length})</h3>

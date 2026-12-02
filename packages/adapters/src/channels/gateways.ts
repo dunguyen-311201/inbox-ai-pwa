@@ -14,6 +14,7 @@ export class CompositeChannelGateway implements ChannelGateway {
             text: string;
             quickReplies?: QuickReply[];
             buttons?: LinkButton[];
+            typing?: boolean;
           }) => ReturnType<Sender>;
         }
       >

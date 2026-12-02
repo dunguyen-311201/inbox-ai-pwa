@@ -5,6 +5,7 @@ import {
   type FaqKnowledgeBase,
   type HandoffReason,
   isWithinReplyWindow,
+  MENU_FAQ_ID,
   QUICK_REPLY_CHANNELS,
 } from "../domain/faq";
 import { ReplySuggestion } from "../domain/reply-suggestion";
@@ -29,7 +30,7 @@ export const REPEAT_WINDOW_MS = 30 * 60_000;
 export const CLARIFY_MARKER = "__clarify";
 export const CLARIFY_TEXT =
   "Dạ để tư vấn đúng, bạn đang muốn hỏi về nội dung nào dưới đây ạ? Bạn chọn giúp mình nhé.";
-const MENU_ENTRY_ID = "greeting";
+const MENU_ENTRY_ID = MENU_FAQ_ID;
 
 export type SkipReason =
   | "disabled"
@@ -174,6 +175,7 @@ export class AutoReplyToCustomer {
       const { externalMessageId } = await this.gateway.send({
         channel: conversation.channel,
         recipientExternalId: conversation.customer.externalId,
+        typing: true,
         text,
         ...(buttons
           ? {
@@ -223,6 +225,7 @@ export class AutoReplyToCustomer {
     const { externalMessageId } = await this.gateway.send({
       channel: conversation.channel,
       recipientExternalId: conversation.customer.externalId,
+      typing: true,
       text,
       ...(followUps.length && buttons
         ? {
@@ -252,6 +255,7 @@ export class AutoReplyToCustomer {
         const { externalMessageId } = await this.gateway.send({
           channel: conversation.channel,
           recipientExternalId: conversation.customer.externalId,
+          typing: true,
           text: message.trim(),
         });
         conversation.reply(

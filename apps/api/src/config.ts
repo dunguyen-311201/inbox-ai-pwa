@@ -16,6 +16,7 @@ import {
   InMemoryZaloTokenStore,
   KeywordFaqMatcher,
   MessengerGateway,
+  MessengerPageSetup,
   MessengerProfileClient,
   MockChannelGateway,
   RedisAutoReplySettingsStore,
@@ -256,6 +257,7 @@ export function depsFromEnv(env: Env = process.env): AppDeps {
       ? {
           messenger: {
             profiles: new MessengerProfileClient(pageToken),
+            pageSetup: new MessengerPageSetup(pageToken),
             ...(env.MESSENGER_APP_SECRET?.trim()
               ? { appSecret: env.MESSENGER_APP_SECRET.trim() }
               : {}),

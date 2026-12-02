@@ -23,7 +23,15 @@ export interface ChatbotStats {
   topFaqs: { faqId: string; count: number }[];
 }
 
+export interface StartersView {
+  /** Whether the Messenger page is connected (so starters can be published). */
+  messenger: boolean;
+  starters: { id: string; question: string; needsOwnerInput: boolean }[];
+}
+
 const ERRORS: Record<string, string> = {
+  messenger_not_connected:
+    "Chưa kết nối Messenger (thiếu MESSENGER_PAGE_ACCESS_TOKEN trên server).",
   unauthorized: "Sai mã quản trị (ADMIN_TOKEN).",
   rate_limited: "Thử lại sau ít phút.",
 };
@@ -69,6 +77,15 @@ export class ChatbotApi {
   }
   stats() {
     return this.call<ChatbotStats>("/chatbot/stats");
+  }
+  starters() {
+    return this.call<StartersView>("/chatbot/starters");
+  }
+  publishStarters() {
+    return this.call<{ published: number }>("/chatbot/starters/publish", {
+      method: "POST",
+      body: {},
+    });
   }
   tryQuestion(text: string) {
     return this.call<TryResult>("/faq/match", { method: "POST", body: { text } });

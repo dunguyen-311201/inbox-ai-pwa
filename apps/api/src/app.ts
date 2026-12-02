@@ -29,6 +29,7 @@ import {
   type ConversationRepository,
   type Customer,
   DomainError,
+  FAQ_PAYLOAD_PREFIX,
   FAQ_TOPICS,
   FaqEntry,
   type FaqMatcher,
@@ -56,6 +57,8 @@ export interface MessengerDeps {
   /** Meta App Secret; when set, events without a valid X-Hub-Signature-256 are rejected. */
   appSecret?: string;
   profiles?: ProfileLookup;
+  /** Publishes page-level settings such as ice breakers (needs the page token). */
+  pageSetup?: { setIceBreakers(items: { question: string; payload: string }[]): Promise<void> };
 }
 
 export interface ZaloDeps {
@@ -457,6 +460,45 @@ export function createApp(deps: AppDeps) {
           : null,
     });
   });
+  // ---- Starter questions: offered as buttons before the customer types (ice breakers) ----
+  const popularFaqIds = async () => {
+    const counts = new Map<string, number>();
+    for (const conv of await repo.list()) {
+      for (const m of conv.messages) {
+        if (m.sentBy === "bot" && m.faqId) counts.set(m.faqId, (counts.get(m.faqId) ?? 0) + 1);
+      }
+    }
+    return [...counts].sort((a, b) => b[1] - a[1]).map(([id]) => id);
+  };
+  const starters = async () => {
+    const { kb } = await chatbot.faq.load();
+    return kb.starters(await popularFaqIds());
+  };
+  app.get("/chatbot/starters", async (c) =>
+    c.json({
+      messenger: Boolean(deps.messenger?.pageSetup),
+      starters: (await starters()).map((e) => ({
+        id: e.id,
+        question: e.question,
+        needsOwnerInput: e.needsOwnerInput(),
+      })),
+    }),
+  );
+  app.post("/chatbot/starters/publish", requireAdmin, async (c) => {
+    const setup = deps.messenger?.pageSetup;
+    if (!setup) return c.json({ error: "messenger_not_connected" }, 409);
+    const items = (await starters()).map((e) => ({
+      question: e.question,
+      payload: `${FAQ_PAYLOAD_PREFIX}${e.id}`,
+    }));
+    try {
+      await setup.setIceBreakers(items);
+    } catch (err) {
+      return c.json({ error: "messenger_failed", message: (err as Error).message }, 502);
+    }
+    return c.json({ published: items.length });
+  });
+
   app.get("/chatbot/settings", async (c) => c.json(await chatbot.settings.get()));
   app.put("/chatbot/settings", requireAdmin, async (c) => {
     const parsed = SettingsDto.safeParse(await c.req.json().catch(() => null));

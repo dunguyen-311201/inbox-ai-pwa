@@ -32,7 +32,13 @@ const FAQ: FaqEntryProps[] = [
   },
 ];
 
-function setup(opts: { enabled?: boolean; adminToken?: string } = {}) {
+function setup(
+  opts: {
+    enabled?: boolean;
+    adminToken?: string;
+    pageSetup?: { setIceBreakers: (q: { question: string; payload: string }[]) => Promise<void> };
+  } = {},
+) {
   const gateway = new MockChannelGateway();
   const settings = new InMemoryAutoReplySettingsStore({
     enabled: opts.enabled ?? true,
@@ -47,6 +53,7 @@ function setup(opts: { enabled?: boolean; adminToken?: string } = {}) {
     model: "rule-based",
     rateLimitPerMinute: 1000,
     ...(opts.adminToken ? { adminToken: opts.adminToken } : {}),
+    ...(opts.pageSetup ? { messenger: { pageSetup: opts.pageSetup } } : {}),
     chatbot: {
       faq: new InMemoryFaqStore(FAQ),
       matcher: new KeywordFaqMatcher(),
@@ -93,6 +100,29 @@ describe("Chatbot auto-reply through the Messenger webhook", () => {
     });
     const list = await (await app.request("/api/conversations")).json();
     expect(list.conversations[0].messages.at(-1)).toMatchObject({ sentBy: "bot" });
+  });
+
+  it("answers a tapped starter question (postback)", async () => {
+    const { app, gateway } = setup();
+    await app.request(
+      "/api/webhooks/messenger",
+      json({
+        object: "page",
+        entry: [
+          {
+            messaging: [
+              {
+                sender: { id: "PSID2" },
+                timestamp: Date.now(),
+                postback: { mid: "pb1", title: "Phòng khám ở đâu?", payload: "FAQ:address" },
+              },
+            ],
+          },
+        ],
+      }),
+    );
+    expect(gateway.sent[0]).toMatchObject({ recipientExternalId: "PSID2" });
+    expect(gateway.sent[0]?.text).toContain("1 Đường A");
   });
 
   it("answers a tapped quick reply", async () => {
@@ -223,5 +253,51 @@ describe("FAQ admin API", () => {
     await app.request("/api/webhooks/messenger", json(messengerEvent("mấy giờ mở cửa ạ")));
     const stats = await (await app.request("/api/chatbot/stats")).json();
     expect(stats).toMatchObject({ conversations: 1, botReplies: 1, handoffs: 0 });
+  });
+});
+
+describe("Starter questions (Messenger ice breakers)", () => {
+  it("lists the questions customers can tap before typing", async () => {
+    const { app } = setup();
+    const body = await (await app.request("/api/chatbot/starters")).json();
+    expect(body).toEqual({
+      messenger: false,
+      starters: [
+        { id: "opening-hours", question: "Phòng khám mở cửa mấy giờ?", needsOwnerInput: false },
+        { id: "address", question: "Phòng khám ở đâu?", needsOwnerInput: false },
+      ],
+    });
+  });
+
+  it("puts the most asked questions first", async () => {
+    const { app } = setup();
+    await app.request("/api/webhooks/messenger", json(messengerEvent("địa chỉ ở đâu", "a1")));
+    const body = await (await app.request("/api/chatbot/starters")).json();
+    expect(body.starters[0].id).toBe("address");
+  });
+
+  it("publishes them to the Messenger page (admin only)", async () => {
+    const published: { question: string; payload: string }[][] = [];
+    const { app } = setup({
+      adminToken: "secret",
+      pageSetup: { setIceBreakers: async (q) => void published.push(q) },
+    });
+    expect((await app.request("/api/chatbot/starters/publish", json({}))).status).toBe(401);
+    const res = await app.request(
+      "/api/chatbot/starters/publish",
+      json({}, { "x-admin-token": "secret" }),
+    );
+    expect(res.status).toBe(200);
+    expect(published[0]).toEqual([
+      { question: "Phòng khám mở cửa mấy giờ?", payload: "FAQ:opening-hours" },
+      { question: "Phòng khám ở đâu?", payload: "FAQ:address" },
+    ]);
+  });
+
+  it("explains when Messenger is not connected", async () => {
+    const { app } = setup();
+    const res = await app.request("/api/chatbot/starters/publish", json({}));
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("messenger_not_connected");
   });
 });

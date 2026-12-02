@@ -96,6 +96,7 @@ class MemorySettings implements AutoReplySettingsStore {
 class QuickReplyGateway extends RecordingGateway {
   quick: ({ title: string; payload: string }[] | undefined)[] = [];
   buttons: ({ title: string; url: string }[] | undefined)[] = [];
+  typing: (boolean | undefined)[] = [];
   fail = false;
   override async send(input: {
     channel: string;
@@ -103,8 +104,10 @@ class QuickReplyGateway extends RecordingGateway {
     text: string;
     quickReplies?: { title: string; payload: string }[];
     buttons?: { title: string; url: string }[];
+    typing?: boolean;
   }) {
     if (this.fail) throw new Error("Messenger send failed: outside window");
+    this.typing.push(input.typing);
     this.quick.push(input.quickReplies);
     this.buttons.push(input.buttons);
     return super.send(input);
@@ -170,6 +173,8 @@ describe("AutoReplyToCustomer", () => {
 
     expect(out).toMatchObject({ action: "replied", faqId: "hours", source: "keyword" });
     expect(gateway.sent[0]?.text).toContain("9:00–20:00");
+    // The customer sees "typing…" before the bot's answer lands.
+    expect(gateway.typing[0]).toBe(true);
     expect(gateway.quick[0]).toEqual([
       { title: "Địa chỉ", payload: "FAQ:address" },
       { title: "Bảng giá", payload: "FAQ:price" },
@@ -218,6 +223,7 @@ describe("AutoReplyToCustomer", () => {
       reason: "medical",
     });
     expect(gateway.sent.map((s) => s.text)).toEqual(["Dạ chuyên viên sẽ phản hồi bạn sớm ạ."]);
+    expect(gateway.typing).toEqual([true]);
     const c = await repo.findById("conv-1");
     expect(c?.handoff?.reason).toBe("medical");
 

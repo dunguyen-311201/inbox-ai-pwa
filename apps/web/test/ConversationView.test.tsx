@@ -107,3 +107,17 @@ describe("ConversationView: new messages", () => {
     expect(screen.queryByRole("button", { name: /tin mới/i })).toBeNull();
   });
 });
+
+describe("ConversationView: emoji", () => {
+  it("inserts an emoji at the cursor in the reply box", () => {
+    render(view(conv(first)));
+    const box = screen.getByRole("textbox", { name: "Câu trả lời" }) as HTMLTextAreaElement;
+    fireEvent.change(box, { target: { value: "Cảm ơn bạn" } });
+    box.setSelectionRange(6, 6);
+    fireEvent.click(screen.getByRole("button", { name: "Chèn emoji" }));
+    fireEvent.click(screen.getByRole("button", { name: "🙏" }));
+    expect(box.value).toBe("Cảm ơn🙏 bạn");
+    // The picker closes after choosing.
+    expect(screen.queryByRole("button", { name: "🙏" })).toBeNull();
+  });
+});

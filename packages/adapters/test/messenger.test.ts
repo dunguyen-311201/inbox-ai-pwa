@@ -2,6 +2,7 @@ import { createHmac } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import {
   MessengerGateway,
+  MessengerPageSetup,
   MessengerProfileClient,
   parseMessengerWebhook,
   verifyMessengerSignature,
@@ -56,6 +57,60 @@ describe("Messenger mapper attachments", () => {
   });
 });
 
+describe("parseMessengerWebhook: postbacks (ice breakers, menu)", () => {
+  it("turns a tapped starter question into a message carrying its payload", () => {
+    const out = parseMessengerWebhook({
+      object: "page",
+      entry: [
+        {
+          messaging: [
+            {
+              sender: { id: "PSID9" },
+              timestamp: 1764650000000,
+              postback: { mid: "pb.1", title: "Phòng khám ở đâu?", payload: "FAQ:address" },
+            },
+          ],
+        },
+      ],
+    });
+    expect(out).toEqual([
+      expect.objectContaining({
+        externalMessageId: "pb.1",
+        text: "Phòng khám ở đâu?",
+        quickReplyPayload: "FAQ:address",
+        customer: expect.objectContaining({ externalId: "PSID9" }),
+      }),
+    ]);
+  });
+});
+
+describe("MessengerPageSetup", () => {
+  it("publishes starter questions as Messenger ice breakers", async () => {
+    const fetchImpl = vi.fn(async () => ok({ result: "success" }));
+    await new MessengerPageSetup("PAGE", fetchImpl).setIceBreakers([
+      { question: "Phòng khám ở đâu?", payload: "FAQ:address" },
+    ]);
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toContain("/me/messenger_profile");
+    expect(url).not.toContain("PAGE");
+    expect(JSON.parse(init.body as string)).toEqual({
+      ice_breakers: [
+        {
+          locale: "default",
+          call_to_actions: [{ question: "Phòng khám ở đâu?", payload: "FAQ:address" }],
+        },
+      ],
+    });
+  });
+
+  it("surfaces Graph API errors", async () => {
+    const fetchImpl = vi.fn(async () => ok({ error: { message: "Invalid token" } }, 400));
+    await expect(
+      new MessengerPageSetup("T", fetchImpl).setIceBreakers([{ question: "a", payload: "b" }]),
+    ).rejects.toThrow(/Invalid token/);
+  });
+});
+
 describe("MessengerGateway", () => {
   it("sends with the page token in the Authorization header", async () => {
     const fetchImpl = vi.fn(async () => ok({ recipient_id: "P1", message_id: "mid.1" }));
@@ -66,6 +121,48 @@ describe("MessengerGateway", () => {
     const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
     expect(url).not.toContain("PAGE_TOKEN");
     expect((init.headers as Record<string, string>).authorization).toBe("Bearer PAGE_TOKEN");
+  });
+
+  it("shows 'typing…' to the customer, waits a moment, then sends (bot replies)", async () => {
+    const fetchImpl = vi.fn(async () => ok({ recipient_id: "P1", message_id: "mid.2" }));
+    const sleep = vi.fn(async () => {});
+    const gw = new MessengerGateway("PAGE", fetchImpl, "v21.0", { sleep });
+    await gw.send({ recipientExternalId: "P1", text: "Dạ phòng khám mở cửa 8h ạ.", typing: true });
+
+    const bodies = fetchImpl.mock.calls.map(
+      (c) =>
+        JSON.parse((c as unknown as [string, RequestInit])[1].body as string) as Record<
+          string,
+          unknown
+        >,
+    );
+    expect(bodies.map((b) => b.sender_action ?? "message")).toEqual([
+      "mark_seen",
+      "typing_on",
+      "message",
+    ]);
+    expect(bodies[1]).toMatchObject({ recipient: { id: "P1" }, sender_action: "typing_on" });
+    expect(sleep).toHaveBeenCalledOnce();
+    const ms = (sleep.mock.calls[0] as unknown as [number])[0];
+    expect(ms).toBeGreaterThanOrEqual(500);
+    expect(ms).toBeLessThanOrEqual(2000);
+  });
+
+  it("still sends the reply when the typing indicator fails", async () => {
+    let n = 0;
+    const fetchImpl = vi.fn(async () =>
+      ++n <= 2 ? ok({ error: { message: "nope" } }, 400) : ok({ message_id: "mid.3" }),
+    );
+    const gw = new MessengerGateway("PAGE", fetchImpl, "v21.0", { sleep: async () => {} });
+    expect(await gw.send({ recipientExternalId: "P1", text: "x", typing: true })).toEqual({
+      externalMessageId: "mid.3",
+    });
+  });
+
+  it("does not show typing for staff replies", async () => {
+    const fetchImpl = vi.fn(async () => ok({ message_id: "mid.4" }));
+    await new MessengerGateway("PAGE", fetchImpl).send({ recipientExternalId: "P1", text: "x" });
+    expect(fetchImpl).toHaveBeenCalledOnce();
   });
 
   it("surfaces Graph API error messages", async () => {

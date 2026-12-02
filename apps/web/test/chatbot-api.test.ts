@@ -37,6 +37,21 @@ describe("ChatbotApi", () => {
     await expect(new ChatbotApi("", bad.f).saveFaq([])).rejects.toThrow(/unknown follow-up/);
   });
 
+  it("loads and publishes the starter questions", async () => {
+    const { f, calls } = fakeFetch({ messenger: true, starters: [] });
+    const api = new ChatbotApi("", f, () => "tok");
+    expect(await api.starters()).toEqual({ messenger: true, starters: [] });
+    expect(calls[0]?.url).toBe("/api/chatbot/starters");
+    await api.publishStarters();
+    expect(calls[1]?.url).toBe("/api/chatbot/starters/publish");
+    expect(calls[1]?.init?.method).toBe("POST");
+  });
+
+  it("explains that Messenger must be connected before publishing", async () => {
+    const { f } = fakeFetch({ error: "messenger_not_connected" }, 409);
+    await expect(new ChatbotApi("", f).publishStarters()).rejects.toThrow(/Messenger/);
+  });
+
   it("tries a question", async () => {
     const { f, calls } = fakeFetch({ handoff: { handoff: false }, match: null });
     await new ChatbotApi("", f).tryQuestion("ở đâu");

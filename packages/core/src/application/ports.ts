@@ -47,6 +47,8 @@ export interface ChannelGateway {
     quickReplies?: QuickReply[];
     /** URL buttons (e.g. "Xem bản đồ"), on channels that support them (Messenger). */
     buttons?: LinkButton[];
+    /** Show "typing…" to the customer before the message lands (bot replies), where supported. */
+    typing?: boolean;
   }): Promise<{ externalMessageId: string }>;
 }
 

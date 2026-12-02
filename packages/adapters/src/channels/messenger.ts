@@ -17,6 +17,8 @@ interface MessengerEvent {
     quick_reply?: { payload?: string };
     attachments?: { type?: string }[];
   };
+  /** Tapped ice breaker / persistent-menu item / postback button. */
+  postback?: { mid?: string; title?: string; payload?: string };
 }
 
 const ATTACHMENT_TEXT: Record<string, string> = {
@@ -38,6 +40,22 @@ export function parseMessengerWebhook(body: unknown): IncomingMessage[] {
   const out: IncomingMessage[] = [];
   for (const entry of b.entry) {
     for (const ev of entry.messaging ?? []) {
+      const pb = ev.postback;
+      if (pb && ev.sender?.id && (pb.title || pb.payload)) {
+        // A tapped starter question reads like the customer typed it, and carries the FAQ id.
+        out.push({
+          channel: "messenger",
+          externalMessageId: pb.mid ?? `pb-${ev.sender.id}-${ev.timestamp ?? Date.now()}`,
+          customer: {
+            externalId: ev.sender.id,
+            displayName: `Khách Messenger ${ev.sender.id.slice(-4)}`,
+          },
+          text: (pb.title || pb.payload || "").trim(),
+          sentAt: new Date(ev.timestamp ?? Date.now()),
+          ...(pb.payload ? { quickReplyPayload: pb.payload } : {}),
+        });
+        continue;
+      }
       const m = ev.message;
       if (!m || m.is_echo || !m.mid || !ev.sender?.id) continue;
       const type = m.attachments?.[0]?.type;
@@ -78,24 +96,65 @@ const GRAPH = "https://graph.facebook.com";
 type GraphError = { error?: { message?: string } };
 
 /** Messenger Send API. Needs a Page access token with pages_messaging permission. */
+/** How long the bot "types" on Messenger before its reply: short, a bit longer for long answers. */
+export const messengerTypingMs = (text: string) => Math.min(2000, 600 + text.length * 8);
+
+export interface MessengerGatewayOptions {
+  /** Injected in tests; defaults to setTimeout. */
+  sleep?: (ms: number) => Promise<void>;
+  typingMs?: (text: string) => number;
+}
+
 export class MessengerGateway implements Pick<ChannelGateway, "send"> {
+  private readonly sleep: (ms: number) => Promise<void>;
+  private readonly typingMs: (text: string) => number;
+
   constructor(
     private readonly pageAccessToken: string,
     private readonly fetchImpl: typeof fetch = (...a) => fetch(...a),
     private readonly graphVersion = "v21.0",
-  ) {}
+    options: MessengerGatewayOptions = {},
+  ) {
+    this.sleep = options.sleep ?? ((ms) => new Promise((r) => setTimeout(r, ms)));
+    this.typingMs = options.typingMs ?? messengerTypingMs;
+  }
+
+  /** Sender actions (mark_seen, typing_on) are cosmetic: failures never block the reply. */
+  private async senderAction(recipientExternalId: string, action: "mark_seen" | "typing_on") {
+    try {
+      await this.fetchImpl(`${GRAPH}/${this.graphVersion}/me/messages`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${this.pageAccessToken}`,
+        },
+        body: JSON.stringify({ recipient: { id: recipientExternalId }, sender_action: action }),
+      });
+    } catch {
+      // ignore
+    }
+  }
 
   async send({
     recipientExternalId,
     text,
     quickReplies,
     buttons,
+    typing,
   }: {
     recipientExternalId: string;
     text: string;
     quickReplies?: QuickReply[];
     buttons?: LinkButton[];
+    typing?: boolean;
   }) {
+    if (typing) {
+      // Like a person: read the message, start typing, then answer. Messenger clears the
+      // indicator when the message arrives.
+      await this.senderAction(recipientExternalId, "mark_seen");
+      await this.senderAction(recipientExternalId, "typing_on");
+      await this.sleep(this.typingMs(text));
+    }
     // Button templates allow 640 characters and 3 buttons; longer answers carry the link as text.
     const useTemplate = Boolean(buttons?.length) && text.length <= 640;
     const body =
@@ -145,6 +204,44 @@ export class MessengerGateway implements Pick<ChannelGateway, "send"> {
       throw new Error(`Messenger send failed: ${json.error?.message ?? res.status}`);
     }
     return { externalMessageId: json.message_id ?? "" };
+  }
+}
+
+/** Page-level Messenger setup (Messenger Profile API). */
+export class MessengerPageSetup {
+  constructor(
+    private readonly pageAccessToken: string,
+    private readonly fetchImpl: typeof fetch = (...a) => fetch(...a),
+    private readonly graphVersion = "v21.0",
+  ) {}
+
+  /**
+   * Ice breakers: up to 4 questions shown when a customer opens the chat, before typing.
+   * Tapping one sends a postback with its payload (handled like a quick reply).
+   */
+  async setIceBreakers(items: { question: string; payload: string }[]): Promise<void> {
+    const res = await this.fetchImpl(`${GRAPH}/${this.graphVersion}/me/messenger_profile`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${this.pageAccessToken}`,
+      },
+      body: JSON.stringify({
+        ice_breakers: [
+          {
+            locale: "default",
+            call_to_actions: items.slice(0, 4).map((i) => ({
+              question: i.question.slice(0, 80),
+              payload: i.payload.slice(0, 1000),
+            })),
+          },
+        ],
+      }),
+    });
+    const json = (await res.json().catch(() => ({}))) as GraphError;
+    if (!res.ok || json.error) {
+      throw new Error(`Messenger setup failed: ${json.error?.message ?? res.status}`);
+    }
   }
 }
 

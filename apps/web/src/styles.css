@@ -849,6 +849,43 @@ time {
   background: var(--surface);
   font-size: 16px;
 }
+.emoji-btn {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.emoji-btn.on {
+  color: var(--ai);
+  border-color: var(--ai);
+}
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 2px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  animation: pill-in 150ms ease-out both;
+}
+.emoji-grid button {
+  min-height: 44px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  font-size: 22px;
+  line-height: 1;
+}
+.emoji-grid button:hover,
+.emoji-grid button:focus-visible {
+  background: var(--surface-2);
+}
 .send {
   width: 44px;
   height: 44px;
@@ -1562,4 +1599,16 @@ fieldset.chips {
   .new-pill {
     animation: none;
   }
+}
+
+.cb-starters {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+}
+.cb-starters li span + .tag {
+  margin-left: 6px;
 }

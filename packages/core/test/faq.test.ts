@@ -49,6 +49,26 @@ describe("FaqKnowledgeBase", () => {
     expect(kb.followUpsOf("hours").map((e) => e.id)).toEqual(["address"]);
   });
 
+  it("picks up to 4 starter questions: most asked first, then the greeting menu, then the rest", () => {
+    const kb = FaqKnowledgeBase.create([
+      entry({ id: "greeting", quickLabel: "Chào", followUps: ["price", "address"] }),
+      entry({ id: "hours", followUps: [] }),
+      entry({ id: "address", quickLabel: "Địa chỉ", followUps: [] }),
+      entry({ id: "price", quickLabel: "Giá", followUps: [] }),
+      entry({ id: "parking", quickLabel: "Gửi xe", followUps: [] }),
+      entry({ id: "booking", quickLabel: "Đặt lịch", followUps: [] }),
+    ]);
+    expect(kb.starters().map((e) => e.id)).toEqual(["price", "address", "hours", "parking"]);
+    // Asked most often → first; unknown ids and the greeting itself are skipped.
+    expect(kb.starters(["booking", "greeting", "gone", "address"]).map((e) => e.id)).toEqual([
+      "booking",
+      "address",
+      "price",
+      "hours",
+    ]);
+    expect(kb.starters([], 2)).toHaveLength(2);
+  });
+
   it("rejects duplicate ids and dangling follow-ups", () => {
     expect(() => FaqKnowledgeBase.create([entry(), entry()])).toThrow(DomainError);
     expect(() => FaqKnowledgeBase.create([entry({ followUps: ["nope"] })])).toThrow(DomainError);
