@@ -1,4 +1,4 @@
-import { DEFAULT_CLAUDE_MODEL } from "@inbox/adapters";
+import { AURA_CLINIC_CONTEXT, DEFAULT_CLAUDE_MODEL } from "@inbox/adapters";
 
 export type AiMode = "demo" | "server" | "claude-direct";
 
@@ -12,8 +12,12 @@ export interface Settings {
   businessContext: string;
 }
 
-export const DEFAULT_BUSINESS_CONTEXT =
-  "Shop thời trang nữ online. Giao hàng toàn quốc 2–4 ngày, phí ship 30k, miễn phí đơn từ 500k. Đổi trả trong 7 ngày nếu lỗi do shop. Thanh toán COD, chuyển khoản, MoMo.";
+export const DEFAULT_BUSINESS_CONTEXT = AURA_CLINIC_CONTEXT;
+
+/** Earlier built-in samples: replaced by the current default when found in saved settings. */
+export const LEGACY_BUSINESS_CONTEXTS = [
+  "Shop thời trang nữ online. Giao hàng toàn quốc 2–4 ngày, phí ship 30k, miễn phí đơn từ 500k. Đổi trả trong 7 ngày nếu lỗi do shop. Thanh toán COD, chuyển khoản, MoMo.",
+];
 
 export const DEFAULT_SETTINGS: Settings = {
   mode: "demo",
@@ -28,10 +32,18 @@ const KEY = "inbox-ai:settings";
 export function loadSettings(): Settings | null {
   try {
     const raw = localStorage.getItem(KEY);
-    return raw ? { ...DEFAULT_SETTINGS, ...(JSON.parse(raw) as Partial<Settings>) } : null;
+    return raw ? withDefaults(JSON.parse(raw) as Partial<Settings>) : null;
   } catch {
     return null;
   }
+}
+
+export function withDefaults(saved: Partial<Settings>): Settings {
+  const s = { ...DEFAULT_SETTINGS, ...saved };
+  const ctx = s.businessContext.trim();
+  return LEGACY_BUSINESS_CONTEXTS.includes(ctx)
+    ? { ...s, businessContext: DEFAULT_BUSINESS_CONTEXT }
+    : s;
 }
 
 export function saveSettings(s: Settings) {

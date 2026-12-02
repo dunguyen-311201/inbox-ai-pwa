@@ -1,4 +1,5 @@
 import {
+  AURA_CLINIC_CONTEXT,
   AURA_CLINIC_FAQ,
   CachedFaqMatcher,
   ClinicSafetyPolicy,
@@ -231,7 +232,7 @@ export function depsFromEnv(env: Env = process.env): AppDeps {
       .map((s) => s.trim())
       .filter(Boolean),
     rateLimitPerMinute: Number(env.RATE_LIMIT_PER_MINUTE ?? 30),
-    ...(env.BUSINESS_CONTEXT ? { businessContext: env.BUSINESS_CONTEXT } : {}),
+    businessContext: env.BUSINESS_CONTEXT?.trim() || AURA_CLINIC_CONTEXT,
     ...(redis ? { repo: new RedisConversationRepository(redis) } : {}),
     inbox: redis ? "redis" : "memory",
     inboxVersion: redis ? new RedisInboxVersion(redis) : new InMemoryInboxVersion(),
