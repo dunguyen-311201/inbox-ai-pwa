@@ -10,8 +10,9 @@
 
 ## 1. Vercel (khuyến nghị cho demo)
 1. vercel.com → **Add New → Project → Import** repo `inbox-ai-pwa`. Framework: *Other* (đã có `vercel.json`).
-2. Environment Variables: `ANTHROPIC_API_KEY` (bắt buộc để có AI thật), tuỳ chọn `CLAUDE_MODEL`,
-   `BUSINESS_CONTEXT`, `RATE_LIMIT_PER_MINUTE`, `CORS_ORIGINS`.
+2. Environment Variables: một key AI để có AI thật: `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` (có free tier)
+   hoặc `OPENAI_API_KEY`. Có nhiều key thì chọn bằng `AI_PROVIDER` (ADR-0013). Tuỳ chọn `CLAUDE_MODEL`,
+   `GEMINI_MODEL`, `OPENAI_MODEL`, `BUSINESS_CONTEXT`, `RATE_LIMIT_PER_MINUTE`, `CORS_ORIGINS`.
 3. Deploy. Build chạy `node scripts/build-vercel.mjs` → `.vercel/output` gồm static PWA + function `/api`.
 4. Mở app trên điện thoại → menu trình duyệt → **Thêm vào màn hình chính**.
    App tự nhận server có key và chuyển sang "Claude qua server".
@@ -57,8 +58,14 @@ Không có API DM công khai. Lựa chọn: (a) đăng ký TikTok Shop Partner (
 ## 5. Biến môi trường
 | Biến | Bắt buộc | Mặc định | Mô tả |
 |---|---|---|---|
-| `ANTHROPIC_API_KEY` | Có (để dùng AI) | – | Khoá Claude API |
+| `AI_PROVIDER` | Không | provider đầu tiên có key | `claude`, `gemini` hoặc `openai` |
+| `ANTHROPIC_API_KEY` | Một trong ba key | – | Khoá Claude API |
 | `CLAUDE_MODEL` | Không | `claude-opus-5-5` | Model Claude |
+| `GEMINI_API_KEY` | Một trong ba key | – | Khoá Gemini (aistudio.google.com), có free tier |
+| `GEMINI_MODEL` | Không | `gemini-3.1-flash-lite` | Model Gemini |
+| `OPENAI_API_KEY` | Một trong ba key | – | Khoá OpenAI, hoặc GitHub token khi dùng GitHub Models |
+| `OPENAI_MODEL` | Không | `gpt-5-mini` | Model OpenAI |
+| `OPENAI_BASE_URL` | Không | `https://api.openai.com/v1` | Endpoint tương thích OpenAI, ví dụ `https://models.github.ai/inference` |
 | `BUSINESS_CONTEXT` | Không | – | Chính sách shop cho prompt gợi ý |
 | `RATE_LIMIT_PER_MINUTE` | Không | 30 | Giới hạn gọi AI / IP / phút |
 | `CORS_ORIGINS` | Không | (mọi origin) | Danh sách origin, cách nhau dấu phẩy |

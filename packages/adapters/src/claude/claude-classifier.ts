@@ -2,7 +2,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { Classification, type ClassifyInput, type MessageClassifier } from "@inbox/core";
 import type { ClaudeOptions, ClaudeParseClient } from "./client";
 import { DEFAULT_CLAUDE_MODEL } from "./models";
-import { CLASSIFIER_SYSTEM, formatHistory } from "./prompts";
+import { buildClassifyPrompt, CLASSIFIER_SYSTEM } from "./prompts";
 import { ClassificationSchema } from "./schemas";
 
 /** Adapter: MessageClassifier backed by Claude structured outputs. */
@@ -12,24 +12,12 @@ export class ClaudeMessageClassifier implements MessageClassifier {
     private readonly opts: ClaudeOptions = {},
   ) {}
 
-  async classify({ text, channel, history }: ClassifyInput): Promise<Classification> {
-    const context = history && history.length > 1 ? formatHistory(history.slice(0, -1), 6) : "";
+  async classify(input: ClassifyInput): Promise<Classification> {
     const response = await this.client.messages.parse({
       model: this.opts.model ?? DEFAULT_CLAUDE_MODEL,
       max_tokens: 4096,
       system: CLASSIFIER_SYSTEM,
-      messages: [
-        {
-          role: "user",
-          content: [
-            `Kênh: ${channel}`,
-            context ? `<previous_messages>\n${context}\n</previous_messages>` : "",
-            `<message>\n${text}\n</message>`,
-          ]
-            .filter(Boolean)
-            .join("\n\n"),
-        },
-      ],
+      messages: [{ role: "user", content: buildClassifyPrompt(input) }],
       output_config: {
         effort: this.opts.effort ?? "low",
         format: zodOutputFormat(ClassificationSchema),

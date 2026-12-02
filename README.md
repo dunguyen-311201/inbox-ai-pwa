@@ -25,7 +25,7 @@ npm run ci         # lint + typecheck + test + build
 ```
 
 ## Triển khai
-Vercel: Import repo → thêm `ANTHROPIC_API_KEY` → Deploy. Docker/Railway, Doppler, kết nối kênh thật:
+Vercel: Import repo → thêm một key AI (`ANTHROPIC_API_KEY`, `GEMINI_API_KEY` hoặc `OPENAI_API_KEY`) → Deploy. Docker/Railway, Doppler, kết nối kênh thật:
 xem [docs/05-deployment.md](docs/05-deployment.md).
 
 ## Tài liệu
