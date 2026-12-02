@@ -91,7 +91,9 @@ export function ChatbotSheet({ apiBaseUrl, onClose }: Props) {
     setDirty(true);
   };
 
-  const missing = entries.filter((e) => /\[\[[^\]]+\]\]/.test(e.answer)).length;
+  const missing = entries.filter((e) =>
+    /\[\[[^\]]+\]\]/.test(e.answer + (e.link?.url ?? "")),
+  ).length;
 
   return (
     <div className="sheet-backdrop">
@@ -113,6 +115,20 @@ export function ChatbotSheet({ apiBaseUrl, onClose }: Props) {
                 <small>
                   Bot chỉ gửi câu trả lời đã duyệt trong FAQ, kèm nút gợi ý câu hỏi liên quan. Câu
                   hỏi y khoa, biến chứng, mặc cả giá sẽ chuyển nhân viên.
+                </small>
+              </span>
+            </label>
+            <label className="cb-switch">
+              <input
+                type="checkbox"
+                checked={settings.clarify ?? true}
+                onChange={(e) => setSettings({ ...settings, clarify: e.target.checked })}
+              />
+              <span>
+                <strong>Hỏi lại khi chưa chắc</strong>
+                <small>
+                  Bot hỏi "Bạn muốn hỏi về…" kèm 2–3 câu gần nhất. Khách vẫn chưa rõ thì chuyển nhân
+                  viên.
                 </small>
               </span>
             </label>
@@ -210,7 +226,9 @@ export function ChatbotSheet({ apiBaseUrl, onClose }: Props) {
                     onClick={() => setEditing(editing === e.id ? null : e.id)}
                   >
                     <span>{e.question}</span>
-                    {/\[\[[^\]]+\]\]/.test(e.answer) && <span className="tag hot">Cần điền</span>}
+                    {/\[\[[^\]]+\]\]/.test(e.answer + (e.link?.url ?? "")) && (
+                      <span className="tag hot">Cần điền</span>
+                    )}
                   </button>
                   {editing === e.id && (
                     <div className="cb-faq-edit">
@@ -229,6 +247,28 @@ export function ChatbotSheet({ apiBaseUrl, onClose }: Props) {
                           onChange={(ev) =>
                             update(e.id, {
                               variants: ev.target.value.split(";").map((v) => v.trim()),
+                            })
+                          }
+                        />
+                      </label>
+                      <label className="field">
+                        Nút link (vd: Xem bản đồ → link Google Maps)
+                        <input
+                          placeholder="Tên nút, tối đa 20 ký tự"
+                          maxLength={20}
+                          value={e.link?.title ?? ""}
+                          onChange={(ev) =>
+                            update(e.id, {
+                              link: { title: ev.target.value, url: e.link?.url ?? "" },
+                            })
+                          }
+                        />
+                        <input
+                          placeholder="https://maps.app.goo.gl/…"
+                          value={e.link?.url ?? ""}
+                          onChange={(ev) =>
+                            update(e.id, {
+                              link: { title: e.link?.title ?? "Xem bản đồ", url: ev.target.value },
                             })
                           }
                         />
@@ -269,9 +309,10 @@ export function ChatbotSheet({ apiBaseUrl, onClose }: Props) {
             onClick={() =>
               run("Đang lưu FAQ…", async () => {
                 await api.saveFaq(
-                  entries.map(({ needsOwnerInput: _n, ...e }) => ({
+                  entries.map(({ needsOwnerInput: _n, link, ...e }) => ({
                     ...e,
                     variants: e.variants.filter(Boolean),
+                    ...(link?.url.trim() ? { link } : {}),
                   })),
                 );
                 setDirty(false);

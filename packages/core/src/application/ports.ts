@@ -45,7 +45,14 @@ export interface ChannelGateway {
     text: string;
     /** Tappable follow-up questions, on channels that support them (Messenger). */
     quickReplies?: QuickReply[];
+    /** URL buttons (e.g. "Xem bản đồ"), on channels that support them (Messenger). */
+    buttons?: LinkButton[];
   }): Promise<{ externalMessageId: string }>;
+}
+
+export interface LinkButton {
+  title: string;
+  url: string;
 }
 
 export interface QuickReply {
@@ -86,6 +93,8 @@ export interface FaqMatch {
   confidence: number;
   /** keyword, ai, cache, quick_reply… (for diagnostics and stats). */
   source: string;
+  /** Closest candidates (best first), so the bot can ask the customer which one they mean. */
+  alternatives?: { entryId: string; confidence: number }[];
 }
 
 /** Driven port: find the FAQ entry a customer message asks about (keywords, LLM, cache…). */
@@ -110,6 +119,8 @@ export interface AutoReplySettings {
   threshold: number;
   /** Sent once when handing over to a person; empty = send nothing. */
   handoffMessage: string;
+  /** When unsure, ask the customer which question they mean (buttons) instead of staying quiet. */
+  clarify?: boolean;
 }
 
 export interface AutoReplySettingsStore {

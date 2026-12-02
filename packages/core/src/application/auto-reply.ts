@@ -25,6 +25,12 @@ export const FAQ_PAYLOAD_PREFIX = "FAQ:";
 /** Asking the same FAQ again within this window means the bot's answer did not help. */
 export const REPEAT_WINDOW_MS = 30 * 60_000;
 
+/** Marks the bot's "which one do you mean?" message (FAQ ids cannot contain "_"). */
+export const CLARIFY_MARKER = "__clarify";
+export const CLARIFY_TEXT =
+  "Dạ để tư vấn đúng, bạn đang muốn hỏi về nội dung nào dưới đây ạ? Bạn chọn giúp mình nhé.";
+const MENU_ENTRY_ID = "greeting";
+
 export type SkipReason =
   | "disabled"
   | "no_message"
@@ -39,6 +45,7 @@ export type SkipReason =
 export type AutoReplyOutcome =
   | { action: "replied"; faqId: string; confidence: number; source: string }
   | { action: "handoff"; reason: HandoffReason }
+  | { action: "clarified"; options: string[] }
   | { action: "skipped"; reason: SkipReason; faqId?: string; error?: string };
 
 const FOLLOW_UP_INTRO = "Bạn có thể hỏi thêm:";
@@ -90,6 +97,12 @@ export class AutoReplyToCustomer {
     const { version, kb } = await this.faq.load();
     const match = await this.findMatch(input.quickReplyPayload, last.text, kb, version);
     const entry = match ? kb.get(match.entryId) : undefined;
+    const unsure =
+      !match || !entry || (match.confidence < settings.threshold && !entry.needsOwnerInput());
+    if (unsure && settings.clarify) {
+      const asked = await this.askBack(conversation, match, kb, settings.handoffMessage);
+      if (asked) return asked;
+    }
     if (!match || !entry) return { action: "skipped", reason: "no_match" };
 
     if (match.confidence < settings.threshold || entry.needsOwnerInput()) {
@@ -134,6 +147,54 @@ export class AutoReplyToCustomer {
     };
   }
 
+  /** Not sure what the customer means: offer the closest questions once, then hand over. */
+  private async askBack(
+    conversation: Conversation,
+    match: FaqMatch | null,
+    kb: FaqKnowledgeBase,
+    handoffMessage: string,
+  ): Promise<AutoReplyOutcome | null> {
+    const since = new Date(this.clock.now().getTime() - REPEAT_WINDOW_MS);
+    if (conversation.botAnsweredSince(CLARIFY_MARKER, since)) {
+      return this.handOver(conversation, "unclear", handoffMessage);
+    }
+    const candidates = match?.alternatives ?? (match ? [match] : []);
+    let options = [...new Set(candidates.map((c) => c.entryId))]
+      .map((id) => kb.get(id))
+      .filter((e): e is FaqEntry => Boolean(e) && e?.id !== MENU_ENTRY_ID)
+      .slice(0, 3);
+    if (!options.length) options = kb.followUpsOf(MENU_ENTRY_ID);
+    if (!options.length) return null;
+
+    const buttons = QUICK_REPLY_CHANNELS.includes(conversation.channel);
+    const text = buttons
+      ? CLARIFY_TEXT
+      : `${CLARIFY_TEXT}\n${options.map((o) => `• ${o.question}`).join("\n")}`;
+    try {
+      const { externalMessageId } = await this.gateway.send({
+        channel: conversation.channel,
+        recipientExternalId: conversation.customer.externalId,
+        text,
+        ...(buttons
+          ? {
+              quickReplies: options.map((o) => ({
+                title: o.quickLabel,
+                payload: `${FAQ_PAYLOAD_PREFIX}${o.id}`,
+              })),
+            }
+          : {}),
+      });
+      conversation.reply(
+        { id: externalMessageId || this.ids.next("bot"), text, sentAt: this.clock.now() },
+        { by: "bot", faqId: CLARIFY_MARKER },
+      );
+      await this.repo.save(conversation);
+    } catch {
+      return null;
+    }
+    return { action: "clarified", options: options.map((o) => o.id) };
+  }
+
   private async findMatch(
     payload: string | undefined,
     text: string,
@@ -154,10 +215,11 @@ export class AutoReplyToCustomer {
   private async send(conversation: Conversation, entry: FaqEntry, kb: FaqKnowledgeBase) {
     const followUps = kb.followUpsOf(entry.id);
     const buttons = QUICK_REPLY_CHANNELS.includes(conversation.channel);
-    const text =
-      followUps.length && !buttons
-        ? `${entry.answer}\n\n${FOLLOW_UP_INTRO}\n${followUps.map((f) => `• ${f.question}`).join("\n")}`
-        : entry.answer;
+    let text = entry.answer;
+    if (entry.link && !buttons) text += `\n${entry.link.title}: ${entry.link.url}`;
+    if (followUps.length && !buttons) {
+      text += `\n\n${FOLLOW_UP_INTRO}\n${followUps.map((f) => `• ${f.question}`).join("\n")}`;
+    }
     const { externalMessageId } = await this.gateway.send({
       channel: conversation.channel,
       recipientExternalId: conversation.customer.externalId,
@@ -170,6 +232,7 @@ export class AutoReplyToCustomer {
             })),
           }
         : {}),
+      ...(entry.link && buttons ? { buttons: [{ ...entry.link }] } : {}),
     });
     conversation.reply(
       { id: externalMessageId || this.ids.next("bot"), text, sentAt: this.clock.now() },

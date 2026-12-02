@@ -1,0 +1,109 @@
+import { Conversation } from "@inbox/core";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ConversationView } from "../src/components/ConversationView";
+
+type Msg = { id: string; direction: "inbound" | "outbound"; text: string; sentBy?: "bot" };
+
+const conv = (messages: Msg[], id = "c1") =>
+  Conversation.fromSnapshot({
+    id,
+    channel: "messenger",
+    customer: { externalId: "P1", displayName: "Khách" },
+    status: "open",
+    openedAt: "2026-12-02T04:00:00.000Z",
+    unreadCount: 0,
+    messages: messages.map((m, i) => ({
+      ...m,
+      sentAt: new Date(Date.UTC(2026, 11, 2, 4, 0, i)).toISOString(),
+    })),
+    classification: null,
+    suggestions: [],
+  });
+
+const view = (c: Conversation) => (
+  <ConversationView
+    conversation={c}
+    busy={null}
+    onBack={() => {}}
+    onSuggest={() => {}}
+    onSend={() => {}}
+  />
+);
+
+const first: Msg[] = [
+  { id: "m1", direction: "inbound", text: "Địa chỉ phòng khám ở đâu?" },
+  { id: "m2", direction: "outbound", text: "Dạ ở Quận 7 ạ.", sentBy: "bot" },
+];
+
+beforeEach(() => vi.useFakeTimers());
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
+describe("ConversationView: new messages", () => {
+  it("shows the history at once, without a typing indicator", () => {
+    render(view(conv(first)));
+    expect(screen.getByText("Dạ ở Quận 7 ạ.")).toBeTruthy();
+    expect(screen.queryByRole("status", { name: /đang soạn tin/i })).toBeNull();
+  });
+
+  it("shows a typing indicator before revealing a new bot reply", () => {
+    const { rerender } = render(view(conv(first)));
+    rerender(
+      view(
+        conv([
+          ...first,
+          { id: "m3", direction: "inbound", text: "Giờ mở cửa?" },
+          { id: "m4", direction: "outbound", text: "Dạ mở cửa 8h ạ.", sentBy: "bot" },
+        ]),
+      ),
+    );
+    // The customer's message lands right away; the bot "types" first.
+    expect(screen.getByText("Giờ mở cửa?")).toBeTruthy();
+    expect(screen.getByRole("status", { name: /đang soạn tin/i })).toBeTruthy();
+    expect(screen.queryByText("Dạ mở cửa 8h ạ.")).toBeNull();
+
+    act(() => vi.advanceTimersByTime(2000));
+    expect(screen.getByText("Dạ mở cửa 8h ạ.")).toBeTruthy();
+    expect(screen.queryByRole("status", { name: /đang soạn tin/i })).toBeNull();
+  });
+
+  it("shows the staff's own reply immediately", () => {
+    const { rerender } = render(view(conv(first)));
+    rerender(view(conv([...first, { id: "m3", direction: "outbound", text: "Cảm ơn bạn" }])));
+    expect(screen.getByText("Cảm ơn bạn")).toBeTruthy();
+    expect(screen.queryByRole("status", { name: /đang soạn tin/i })).toBeNull();
+  });
+
+  it("does not replay typing when switching to another conversation", () => {
+    const { rerender } = render(view(conv(first)));
+    rerender(
+      view(
+        conv([{ id: "x1", direction: "outbound", text: "Tin cũ của bot", sentBy: "bot" }], "c2"),
+      ),
+    );
+    expect(screen.getByText("Tin cũ của bot")).toBeTruthy();
+    expect(screen.queryByRole("status", { name: /đang soạn tin/i })).toBeNull();
+  });
+
+  it("offers a 'new messages' button instead of jumping when the user scrolled up", () => {
+    const { rerender, container } = render(view(conv(first)));
+    const list = container.querySelector(".messages") as HTMLElement;
+    Object.defineProperty(list, "scrollHeight", { configurable: true, value: 2000 });
+    Object.defineProperty(list, "clientHeight", { configurable: true, value: 500 });
+    list.scrollTop = 200;
+    const scrollTo = vi.fn();
+    list.scrollTo = scrollTo;
+    fireEvent.scroll(list);
+
+    rerender(view(conv([...first, { id: "m3", direction: "inbound", text: "Còn đó không?" }])));
+    expect(scrollTo).not.toHaveBeenCalled();
+    const pill = screen.getByRole("button", { name: /1 tin mới/i });
+
+    fireEvent.click(pill);
+    expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 2000 }));
+    expect(screen.queryByRole("button", { name: /tin mới/i })).toBeNull();
+  });
+});

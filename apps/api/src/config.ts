@@ -181,6 +181,7 @@ function wireChatbot(
     enabled: /^(1|true|on|yes)$/i.test(env.AUTO_REPLY_ENABLED?.trim() ?? ""),
     threshold: Number.isFinite(threshold) ? Math.min(1, Math.max(0, threshold)) : 0.75,
     handoffMessage: env.AUTO_REPLY_HANDOFF_MESSAGE ?? DEFAULT_HANDOFF_MESSAGE,
+    clarify: !/^(0|false|off|no)$/i.test(env.AUTO_REPLY_CLARIFY?.trim() ?? ""),
   };
   const matcher = new HybridFaqMatcher(new KeywordFaqMatcher(), aiMatcher, { onError: log });
   const ttl = Number(env.FAQ_CACHE_TTL_SECONDS ?? 7 * 24 * 3600);

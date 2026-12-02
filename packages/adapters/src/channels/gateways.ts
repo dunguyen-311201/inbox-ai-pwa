@@ -1,4 +1,4 @@
-import type { Channel, ChannelGateway, QuickReply } from "@inbox/core";
+import type { Channel, ChannelGateway, LinkButton, QuickReply } from "@inbox/core";
 
 type Sender = Pick<ChannelGateway, "send">["send"];
 
@@ -13,6 +13,7 @@ export class CompositeChannelGateway implements ChannelGateway {
             recipientExternalId: string;
             text: string;
             quickReplies?: QuickReply[];
+            buttons?: LinkButton[];
           }) => ReturnType<Sender>;
         }
       >

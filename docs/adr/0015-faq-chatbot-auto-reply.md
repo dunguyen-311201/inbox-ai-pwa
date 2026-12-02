@@ -39,6 +39,9 @@ Chọn phương án 3.
 
 - Phân loại tin bằng AI cũng được cache (`CachedClassifier`, khóa `cls:<provider-model>:<câu đã chuẩn hóa>`, TTL 7 ngày); chỉ cache kết quả của AI, không cache kết quả dự phòng theo luật.
 
+- Khi chưa chắc (khớp thấp hoặc không khớp), bot hỏi lại một lần "Bạn muốn hỏi về…" với 2–3 câu gần nhất làm nút (`clarify`, mặc định bật, `AUTO_REPLY_CLARIFY=false` để tắt); khách vẫn chưa rõ → chuyển nhân viên (`unclear`).
+- FAQ có thể có nút link (`link`), vd "Xem bản đồ" → Google Maps: Messenger gửi button template, kênh khác ghi link trong tin.
+
 ## Hệ quả
 - Câu hỏi lặp lại tốn 1 lệnh Redis thay vì 1 lần gọi LLM; câu khớp từ khóa chắc chắn không gọi LLM.
 - Câu gửi khách luôn kiểm soát được; rủi ro y khoa đi qua người.

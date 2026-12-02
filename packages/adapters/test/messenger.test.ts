@@ -135,3 +135,27 @@ describe("Messenger quick replies (chatbot follow-up questions)", () => {
     expect(m?.quickReplyPayload).toBe("FAQ:address");
   });
 });
+
+describe("Messenger URL buttons (map)", () => {
+  it("sends a button template with quick replies", async () => {
+    const fetchImpl = vi.fn(async () => ok({ message_id: "m.2" }));
+    await new MessengerGateway("PAGE", fetchImpl).send({
+      recipientExternalId: "psid",
+      text: "Dạ phòng khám ở 1 Đường A ạ",
+      buttons: [{ title: "Xem bản đồ", url: "https://maps.app.goo.gl/abc" }],
+      quickReplies: [{ title: "Gửi xe", payload: "FAQ:parking" }],
+    });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(String(init.body)).message).toEqual({
+      attachment: {
+        type: "template",
+        payload: {
+          template_type: "button",
+          text: "Dạ phòng khám ở 1 Đường A ạ",
+          buttons: [{ type: "web_url", title: "Xem bản đồ", url: "https://maps.app.goo.gl/abc" }],
+        },
+      },
+      quick_replies: [{ content_type: "text", title: "Gửi xe", payload: "FAQ:parking" }],
+    });
+  });
+});

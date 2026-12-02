@@ -31,7 +31,7 @@ export class KeywordFaqMatcher implements FaqMatcher {
   }): Promise<FaqMatch | null> {
     const text = ` ${normalizeQuestion(input.text)} `;
     const words = new Set(tokens(text.trim()));
-    let best: FaqMatch | null = null;
+    const byEntry = new Map<string, number>();
     for (const entry of input.entries) {
       for (const phrase of [entry.question, ...entry.variants]) {
         const p = normalizeQuestion(phrase);
@@ -47,11 +47,19 @@ export class KeywordFaqMatcher implements FaqMatcher {
           const hits = meaningful.filter((t) => words.has(t)).length;
           score = 0.7 * (hits / meaningful.length) * 0.9 + 0.3 * (hits / words.size) * 0.9;
         }
-        if (score > (best?.confidence ?? 0)) {
-          best = { entryId: entry.id, confidence: Number(score.toFixed(3)), source: "keyword" };
-        }
+        if (score > (byEntry.get(entry.id) ?? 0)) byEntry.set(entry.id, score);
       }
     }
-    return best;
+    const ranked = [...byEntry]
+      .map(([entryId, c]) => ({ entryId, confidence: Number(c.toFixed(3)) }))
+      .sort((a, b) => b.confidence - a.confidence);
+    const top = ranked[0];
+    if (!top) return null;
+    const alternatives = ranked.filter((r) => r.confidence >= 0.2).slice(0, 3);
+    return {
+      ...top,
+      source: "keyword",
+      ...(alternatives.length ? { alternatives } : {}),
+    };
   }
 }

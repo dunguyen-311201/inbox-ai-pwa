@@ -106,6 +106,26 @@ describe("CachedFaqMatcher (Redis answer cache)", () => {
   });
 });
 
+describe("Address script", () => {
+  it("answers 'chỉ đường' / 'google map' with the address entry and a map button", async () => {
+    const m = new KeywordFaqMatcher();
+    for (const text of ["chỉ đường tới phòng khám", "gửi mình google map", "đường đi tới clinic"]) {
+      expect((await m.match({ text, entries, version: "v1" }))?.entryId, text).toBe("address");
+    }
+    expect(byId("address")?.link?.title).toBe("Xem bản đồ");
+  });
+
+  it("returns the closest alternatives so the bot can ask back", async () => {
+    const r = await new KeywordFaqMatcher().match({
+      text: "giá dịch vụ",
+      entries,
+      version: "v1",
+    });
+    expect(r?.alternatives?.length ?? 0).toBeGreaterThanOrEqual(2);
+    expect(new Set(r?.alternatives?.map((a) => a.entryId)).size).toBe(r?.alternatives?.length);
+  });
+});
+
 describe("Greeting / menu", () => {
   it("greets 'Hi' and 'có ai hỗ trợ không' with a ready-to-send menu of common questions", async () => {
     const m = new KeywordFaqMatcher();

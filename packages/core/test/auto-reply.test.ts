@@ -3,6 +3,7 @@ import { AutoReplyToCustomer } from "../src/application/auto-reply";
 import type {
   AutoReplySettings,
   AutoReplySettingsStore,
+  FaqMatch,
   FaqMatcher,
   FaqStore,
   SafetyPolicy,
@@ -42,6 +43,19 @@ const ENTRIES = [
   }),
 ];
 
+ENTRIES.push(
+  FaqEntry.create({
+    id: "map",
+    topic: "location",
+    question: "Chỉ đường đến phòng khám",
+    variants: [],
+    answer: "Dạ Aura Clinic ở 1 Đường A, bạn bấm Xem bản đồ để chỉ đường ạ.",
+    quickLabel: "Chỉ đường",
+    followUps: ["hours"],
+    link: { title: "Xem bản đồ", url: "https://maps.app.goo.gl/abc" },
+  }),
+);
+
 class StaticFaqStore implements FaqStore {
   async load() {
     return { version: "v1", kb: FaqKnowledgeBase.create(ENTRIES) };
@@ -54,7 +68,7 @@ class StaticFaqStore implements FaqStore {
 class StubMatcher implements FaqMatcher {
   calls: string[] = [];
   constructor(
-    public result: { entryId: string; confidence: number; source: string } | null,
+    public result: FaqMatch | null,
     private readonly fail = false,
   ) {}
   async match(input: { text: string }) {
@@ -81,15 +95,18 @@ class MemorySettings implements AutoReplySettingsStore {
 
 class QuickReplyGateway extends RecordingGateway {
   quick: ({ title: string; payload: string }[] | undefined)[] = [];
+  buttons: ({ title: string; url: string }[] | undefined)[] = [];
   fail = false;
   override async send(input: {
     channel: string;
     recipientExternalId: string;
     text: string;
     quickReplies?: { title: string; payload: string }[];
+    buttons?: { title: string; url: string }[];
   }) {
     if (this.fail) throw new Error("Messenger send failed: outside window");
     this.quick.push(input.quickReplies);
+    this.buttons.push(input.buttons);
     return super.send(input);
   }
 }
@@ -298,5 +315,80 @@ describe("Conversation handoff", () => {
     expect(c.handoff).toBeNull();
     const back = Conversation.fromSnapshot(c.toSnapshot());
     expect(back.messages.find((m) => m.id === "b1")?.sentBy).toBe("bot");
+  });
+});
+
+describe("Address script with a map button", () => {
+  it("sends the map as a URL button on Messenger", async () => {
+    await seed("chỉ đường giúp em");
+    await make(new StubMatcher({ entryId: "map", confidence: 0.95, source: "keyword" })).execute({
+      conversationId: "conv-1",
+    });
+    expect(gateway.buttons[0]).toEqual([
+      { title: "Xem bản đồ", url: "https://maps.app.goo.gl/abc" },
+    ]);
+    expect(gateway.quick[0]).toEqual([{ title: "Giờ mở cửa", payload: "FAQ:hours" }]);
+  });
+
+  it("puts the map link in the text on channels without buttons", async () => {
+    await seed("chỉ đường giúp em", "zalo");
+    await make(new StubMatcher({ entryId: "map", confidence: 0.95, source: "keyword" })).execute({
+      conversationId: "conv-1",
+    });
+    expect(gateway.buttons[0]).toBeUndefined();
+    expect(gateway.sent[0]?.text).toContain("Xem bản đồ: https://maps.app.goo.gl/abc");
+  });
+
+  it("treats a placeholder map link as owner input still missing", () => {
+    const e = FaqEntry.create({
+      id: "x",
+      topic: "location",
+      question: "Ở đâu?",
+      variants: [],
+      answer: "Dạ ở 1 Đường A ạ.",
+      quickLabel: "Địa chỉ",
+      followUps: [],
+      link: { title: "Xem bản đồ", url: "[[LINK GOOGLE MAPS]]" },
+    });
+    expect(e.needsOwnerInput()).toBe(true);
+  });
+});
+
+describe("Asking the customer back when unsure", () => {
+  const unsure = () =>
+    new StubMatcher({
+      entryId: "address",
+      confidence: 0.45,
+      source: "keyword",
+      alternatives: [
+        { entryId: "address", confidence: 0.45 },
+        { entryId: "hours", confidence: 0.4 },
+      ],
+    });
+
+  it("asks which topic the customer means, offering the closest questions as buttons", async () => {
+    settings.value = { ...settings.value, clarify: true };
+    await seed("cho hỏi chỗ đó");
+    const out = await make(unsure()).execute({ conversationId: "conv-1" });
+    expect(out).toEqual({ action: "clarified", options: ["address", "hours"] });
+    expect(gateway.sent[0]?.text).toMatch(/muốn hỏi/);
+    expect(gateway.quick[0]).toEqual([
+      { title: "Địa chỉ", payload: "FAQ:address" },
+      { title: "Giờ mở cửa", payload: "FAQ:hours" },
+    ]);
+  });
+
+  it("hands over if the customer is still unclear after being asked once", async () => {
+    settings.value = { ...settings.value, clarify: true };
+    await seed("cho hỏi chỗ đó");
+    const uc = make(unsure());
+    await uc.execute({ conversationId: "conv-1" });
+    const c = await repo.findById("conv-1");
+    c?.receiveCustomerMessage({ id: "mid-2", text: "ý là cái kia", sentAt: clock.now() });
+    if (c) await repo.save(c);
+    expect(await uc.execute({ conversationId: "conv-1" })).toEqual({
+      action: "handoff",
+      reason: "unclear",
+    });
   });
 });
