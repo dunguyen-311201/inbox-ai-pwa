@@ -1,4 +1,4 @@
-import type { Customer, IncomingMessage } from "@inbox/core";
+import type { Customer, IncomingMessage, MessageAttachment } from "@inbox/core";
 import { safeEqual, sha256, toBase64Url, toHex } from "./crypto";
 
 /** Placeholder text for non-text user events so the agent still sees them in the inbox. */
@@ -23,7 +23,11 @@ export function parseZaloWebhook(body: unknown): IncomingMessage[] {
   const b = body as {
     event_name?: string;
     sender?: { id?: string };
-    message?: { msg_id?: string; text?: string };
+    message?: {
+      msg_id?: string;
+      text?: string;
+      attachments?: { type?: string; payload?: { url?: string; thumbnail?: string } }[];
+    };
     timestamp?: string | number;
   } | null;
   const event = b?.event_name;
@@ -32,6 +36,20 @@ export function parseZaloWebhook(body: unknown): IncomingMessage[] {
   const mid = b.message?.msg_id;
   const text = b.message?.text?.trim() || ATTACHMENT_TEXT[event];
   if (!id || !text || !mid) return [];
+  const kind: Record<string, MessageAttachment["type"]> = {
+    image: "image",
+    gif: "image",
+    sticker: "sticker",
+    video: "video",
+    audio: "audio",
+    voice: "audio",
+    file: "file",
+  };
+  const attachments = (b.message?.attachments ?? []).flatMap((a): MessageAttachment[] => {
+    const url = a.payload?.url ?? a.payload?.thumbnail;
+    const type = kind[a.type ?? ""];
+    return url && type ? [{ type, url }] : [];
+  });
   return [
     {
       channel: "zalo",
@@ -39,6 +57,7 @@ export function parseZaloWebhook(body: unknown): IncomingMessage[] {
       customer: { externalId: id, displayName: `Khách Zalo ${id}` },
       text,
       sentAt: new Date(Number(b.timestamp ?? Date.now())),
+      ...(attachments.length ? { attachments } : {}),
     },
   ];
 }

@@ -1612,3 +1612,35 @@ fieldset.chips {
 .cb-starters li span + .tag {
   margin-left: 6px;
 }
+
+/* Customer media */
+.bubble .media {
+  display: block;
+  max-width: min(260px, 100%);
+  max-height: 320px;
+  border-radius: 12px;
+  object-fit: cover;
+  background: var(--surface);
+}
+.bubble video.media {
+  width: 260px;
+  max-width: 100%;
+}
+.bubble .sticker {
+  display: block;
+  width: 96px;
+  height: 96px;
+  object-fit: contain;
+}
+.bubble .media-audio {
+  max-width: 100%;
+}
+.bubble .media + .media,
+.bubble a + a {
+  margin-top: 6px;
+}
+.bubble .media-link {
+  color: inherit;
+  text-decoration: underline;
+  font-size: 14px;
+}

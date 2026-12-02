@@ -1,4 +1,9 @@
-import { type Conversation, HANDOFF_LABELS, TONE_LABELS } from "@inbox/core";
+import {
+  type Conversation,
+  HANDOFF_LABELS,
+  type MessageAttachment,
+  TONE_LABELS,
+} from "@inbox/core";
 import { useRef, useState } from "react";
 import { timeAgo } from "../format";
 import { Avatar, CategoryBadge, ChannelBadge, PriorityBadge, SentimentLabel } from "./Badges";
@@ -32,6 +37,62 @@ const EMOJIS = [
   "💬",
   "🌿",
 ];
+
+const isLabel = (text: string) => /^\[[^\]]+\]$/.test(text.trim());
+
+/** One photo / video / sticker. CDN links expire after a while: fall back to a link. */
+function Media({ a }: { a: MessageAttachment }) {
+  const [broken, setBroken] = useState(false);
+  if (broken || a.type === "file") {
+    return (
+      <a className="media-link" href={a.url} target="_blank" rel="noopener noreferrer">
+        {a.type === "file" ? "Mở tệp đính kèm" : "Mở tệp (xem trước không còn)"}
+      </a>
+    );
+  }
+  if (a.type === "video") {
+    return (
+      // biome-ignore lint/a11y/useMediaCaption: customer videos have no captions
+      <video
+        className="media"
+        src={a.url}
+        controls
+        preload="metadata"
+        onError={() => setBroken(true)}
+      />
+    );
+  }
+  if (a.type === "audio") {
+    return (
+      // biome-ignore lint/a11y/useMediaCaption: voice notes have no captions
+      <audio
+        className="media-audio"
+        src={a.url}
+        controls
+        preload="none"
+        onError={() => setBroken(true)}
+      />
+    );
+  }
+  const img = (
+    <img
+      className={a.type === "sticker" ? "sticker" : "media"}
+      src={a.url}
+      alt={a.type === "sticker" ? "Sticker" : "Ảnh khách gửi"}
+      loading="lazy"
+      decoding="async"
+      referrerPolicy="no-referrer"
+      onError={() => setBroken(true)}
+    />
+  );
+  return a.type === "sticker" ? (
+    img
+  ) : (
+    <a href={a.url} target="_blank" rel="noopener noreferrer">
+      {img}
+    </a>
+  );
+}
 
 interface Props {
   conversation: Conversation;
@@ -122,7 +183,10 @@ export function ConversationView({ conversation: c, busy, onBack, onSuggest, onS
               className={`bubble ${m.direction} ${m.sentBy === "bot" ? "bot" : ""} ${feed.isFresh(m.id) ? "fresh" : ""}`}
             >
               {m.sentBy === "bot" && <span className="by-bot">Bot tự trả lời</span>}
-              <p>{m.text}</p>
+              {m.attachments?.map((a) => (
+                <Media key={a.url} a={a} />
+              ))}
+              {!(m.attachments?.length && isLabel(m.text)) && <p>{m.text}</p>}
               <time>{timeAgo(m.sentAt)}</time>
             </div>
           ))}

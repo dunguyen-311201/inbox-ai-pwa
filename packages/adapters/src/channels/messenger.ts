@@ -3,6 +3,7 @@ import type {
   Customer,
   IncomingMessage,
   LinkButton,
+  MessageAttachment,
   QuickReply,
 } from "@inbox/core";
 import { hmacSha256Hex, safeEqual } from "./crypto";
@@ -15,7 +16,7 @@ interface MessengerEvent {
     text?: string;
     is_echo?: boolean;
     quick_reply?: { payload?: string };
-    attachments?: { type?: string }[];
+    attachments?: { type?: string; payload?: { url?: string; sticker_id?: number } }[];
   };
   /** Tapped ice breaker / persistent-menu item / postback button. */
   postback?: { mid?: string; title?: string; payload?: string };
@@ -59,7 +60,16 @@ export function parseMessengerWebhook(body: unknown): IncomingMessage[] {
       const m = ev.message;
       if (!m || m.is_echo || !m.mid || !ev.sender?.id) continue;
       const type = m.attachments?.[0]?.type;
-      const text = m.text?.trim() || (type ? (ATTACHMENT_TEXT[type] ?? "[Tệp đính kèm]") : "");
+      const sticker = Boolean(m.attachments?.[0]?.payload?.sticker_id);
+      const label = sticker ? "[Sticker]" : type ? (ATTACHMENT_TEXT[type] ?? "[Tệp đính kèm]") : "";
+      const text = m.text?.trim() || label;
+      const attachments = (m.attachments ?? []).flatMap((a): MessageAttachment[] => {
+        const url = a.payload?.url;
+        if (!url) return [];
+        if (a.payload?.sticker_id) return [{ type: "sticker", url }];
+        const t = a.type === "image" || a.type === "video" || a.type === "audio" ? a.type : "file";
+        return a.type === "fallback" || a.type === "location" ? [] : [{ type: t, url }];
+      });
       if (!text) continue;
       out.push({
         channel: "messenger",
@@ -71,6 +81,7 @@ export function parseMessengerWebhook(body: unknown): IncomingMessage[] {
         text,
         sentAt: new Date(ev.timestamp ?? Date.now()),
         ...(m.quick_reply?.payload ? { quickReplyPayload: m.quick_reply.payload } : {}),
+        ...(attachments.length ? { attachments } : {}),
       });
     }
   }
