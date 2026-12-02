@@ -106,7 +106,30 @@ describe("CachedFaqMatcher (Redis answer cache)", () => {
   });
 });
 
+describe("Greeting / menu", () => {
+  it("greets 'Hi' and 'có ai hỗ trợ không' with a ready-to-send menu of common questions", async () => {
+    const m = new KeywordFaqMatcher();
+    for (const text of ["Hi", "xin chào ạ", "Có ai hỗ trợ tôi không", "alo shop"]) {
+      const r = await m.match({ text, entries, version: "v1" });
+      expect(r?.entryId, text).toBe("greeting");
+      expect(r?.confidence ?? 0, text).toBeGreaterThanOrEqual(0.75);
+    }
+    expect(byId("greeting")?.needsOwnerInput()).toBe(false);
+    expect(byId("greeting")?.followUps.length).toBeGreaterThanOrEqual(3);
+  });
+});
+
 describe("HybridFaqMatcher", () => {
+  it("gives up on a slow LLM and answers from keywords", async () => {
+    const slow = { match: () => new Promise<never>(() => {}) };
+    const onError = vi.fn();
+    const m = new HybridFaqMatcher(new KeywordFaqMatcher(), slow, { aiTimeoutMs: 50, onError });
+    const started = Date.now();
+    await m.match({ text: "quẹt thẻ visa được hông", entries, version: "v1" });
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(onError).toHaveBeenCalled();
+  });
+
   it("skips the LLM when keywords are already confident", async () => {
     const ai = new CountingMatcher({ entryId: "parking", confidence: 0.9, source: "ai" });
     const m = new HybridFaqMatcher(new KeywordFaqMatcher(), ai);

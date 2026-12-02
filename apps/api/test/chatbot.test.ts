@@ -1,6 +1,7 @@
 import {
   InMemoryAutoReplySettingsStore,
   InMemoryFaqStore,
+  InMemoryInboxVersion,
   KeywordFaqMatcher,
   MockChannelGateway,
   RuleBasedClassifier,
@@ -118,6 +119,45 @@ describe("Chatbot auto-reply through the Messenger webhook", () => {
     const { app, gateway } = setup({ enabled: false });
     await app.request("/api/webhooks/messenger", json(messengerEvent("mấy giờ mở cửa ạ")));
     expect(gateway.sent).toHaveLength(0);
+  });
+});
+
+describe("Webhook latency", () => {
+  it("stores the message and auto-replies before the (slow) AI classification runs", async () => {
+    const gateway = new MockChannelGateway();
+    const inboxVersion = new InMemoryInboxVersion();
+    const initial = await inboxVersion.get();
+    const seen: { sent: number; versionChanged: boolean }[] = [];
+    const rules = new RuleBasedClassifier();
+    const app = createApp({
+      classifier: {
+        classify: async (input) => {
+          seen.push({
+            sent: gateway.sent.length,
+            versionChanged: (await inboxVersion.get()) !== initial,
+          });
+          return rules.classify(input);
+        },
+      },
+      suggester: new TemplateReplySuggester(),
+      gateway,
+      aiEnabled: true,
+      model: "test",
+      inboxVersion,
+      chatbot: {
+        faq: new InMemoryFaqStore(FAQ),
+        matcher: new KeywordFaqMatcher(),
+        settings: new InMemoryAutoReplySettingsStore({
+          enabled: true,
+          threshold: 0.7,
+          handoffMessage: "",
+        }),
+      },
+    });
+    await app.request("/api/webhooks/messenger", json(messengerEvent("mấy giờ mở cửa ạ")));
+    expect(seen).toEqual([{ sent: 1, versionChanged: true }]);
+    const list = await (await app.request("/api/conversations")).json();
+    expect(list.conversations[0].classification).not.toBeNull();
   });
 });
 
