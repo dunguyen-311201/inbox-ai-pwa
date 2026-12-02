@@ -121,3 +121,46 @@ describe("ConversationView: emoji", () => {
     expect(screen.queryByRole("button", { name: "🙏" })).toBeNull();
   });
 });
+
+describe("ConversationView: media", () => {
+  const withMedia = () =>
+    Conversation.fromSnapshot({
+      ...conv(first).toSnapshot(),
+      messages: [
+        {
+          id: "p1",
+          direction: "inbound",
+          text: "[Hình ảnh]",
+          sentAt: "2026-12-02T04:00:00.000Z",
+          attachments: [{ type: "image", url: "https://cdn.example.com/a.jpg" }],
+        },
+        {
+          id: "v1",
+          direction: "inbound",
+          text: "[Video]",
+          sentAt: "2026-12-02T04:00:01.000Z",
+          attachments: [{ type: "video", url: "https://cdn.example.com/v.mp4" }],
+        },
+        {
+          id: "s1",
+          direction: "inbound",
+          text: "[Sticker]",
+          sentAt: "2026-12-02T04:00:02.000Z",
+          attachments: [{ type: "sticker", url: "https://cdn.example.com/s.png" }],
+        },
+      ],
+    });
+
+  it("shows photos, videos and stickers instead of their text labels", () => {
+    const { container } = render(view(withMedia()));
+    const photo = screen.getByRole("img", { name: "Ảnh khách gửi" }) as HTMLImageElement;
+    expect(photo.src).toBe("https://cdn.example.com/a.jpg");
+    expect(photo.getAttribute("loading")).toBe("lazy");
+    expect(container.querySelector("video")?.getAttribute("src")).toBe(
+      "https://cdn.example.com/v.mp4",
+    );
+    expect(screen.getByRole("img", { name: "Sticker" })).toBeTruthy();
+    expect(screen.queryByText("[Hình ảnh]")).toBeNull();
+    expect(screen.queryByText("[Video]")).toBeNull();
+  });
+});

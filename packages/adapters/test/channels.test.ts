@@ -95,3 +95,45 @@ describe("TikTok mapper (normalised relay format)", () => {
     expect(out[0]?.sentAt.getTime()).toBe(1764579600000);
   });
 });
+
+describe("parseZaloWebhook: media", () => {
+  it("carries the photo URL of user_send_image", () => {
+    const [msg] = parseZaloWebhook({
+      event_name: "user_send_image",
+      sender: { id: "u1" },
+      timestamp: "1764650000000",
+      message: {
+        msg_id: "z1",
+        attachments: [
+          {
+            type: "image",
+            payload: { thumbnail: "https://zalo.cdn/t.jpg", url: "https://zalo.cdn/a.jpg" },
+          },
+        ],
+      },
+    });
+    expect(msg?.text).toBe("[Hình ảnh]");
+    expect(msg?.attachments).toEqual([{ type: "image", url: "https://zalo.cdn/a.jpg" }]);
+  });
+
+  it("maps stickers and videos", () => {
+    const sticker = parseZaloWebhook({
+      event_name: "user_send_sticker",
+      sender: { id: "u1" },
+      message: {
+        msg_id: "z2",
+        attachments: [{ type: "sticker", payload: { url: "https://zalo.cdn/s.png" } }],
+      },
+    });
+    expect(sticker[0]?.attachments).toEqual([{ type: "sticker", url: "https://zalo.cdn/s.png" }]);
+    const video = parseZaloWebhook({
+      event_name: "user_send_video",
+      sender: { id: "u1" },
+      message: {
+        msg_id: "z3",
+        attachments: [{ type: "video", payload: { url: "https://zalo.cdn/v.mp4" } }],
+      },
+    });
+    expect(video[0]?.attachments).toEqual([{ type: "video", url: "https://zalo.cdn/v.mp4" }]);
+  });
+});

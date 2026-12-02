@@ -57,6 +57,48 @@ describe("Messenger mapper attachments", () => {
   });
 });
 
+describe("parseMessengerWebhook: media", () => {
+  const event = (attachments: unknown[]) => ({
+    object: "page",
+    entry: [
+      {
+        messaging: [
+          { sender: { id: "P1" }, timestamp: 1, message: { mid: "m.media", attachments } },
+        ],
+      },
+    ],
+  });
+
+  it("carries photo and video URLs so the inbox can show them", () => {
+    const [msg] = parseMessengerWebhook(
+      event([
+        { type: "image", payload: { url: "https://scontent.xx.fbcdn.net/a.jpg" } },
+        { type: "video", payload: { url: "https://video.xx.fbcdn.net/b.mp4" } },
+      ]),
+    );
+    expect(msg?.text).toBe("[Hình ảnh]");
+    expect(msg?.attachments).toEqual([
+      { type: "image", url: "https://scontent.xx.fbcdn.net/a.jpg" },
+      { type: "video", url: "https://video.xx.fbcdn.net/b.mp4" },
+    ]);
+  });
+
+  it("recognises stickers (including the like button)", () => {
+    const [msg] = parseMessengerWebhook(
+      event([
+        {
+          type: "image",
+          payload: { url: "https://scontent.xx.fbcdn.net/like.png", sticker_id: 369239263222822 },
+        },
+      ]),
+    );
+    expect(msg?.text).toBe("[Sticker]");
+    expect(msg?.attachments).toEqual([
+      { type: "sticker", url: "https://scontent.xx.fbcdn.net/like.png" },
+    ]);
+  });
+});
+
 describe("parseMessengerWebhook: postbacks (ice breakers, menu)", () => {
   it("turns a tapped starter question into a message carrying its payload", () => {
     const out = parseMessengerWebhook({
