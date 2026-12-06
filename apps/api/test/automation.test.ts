@@ -143,7 +143,9 @@ describe("Daily report + leads API", () => {
     );
     const day = new Date(clock.now().getTime() + 7 * 3_600_000).toISOString().slice(0, 10);
 
-    await app.request("/api/cron/tick");
+    // With ADMIN_TOKEN set, the cron endpoint needs it too (or CRON_SECRET).
+    expect((await app.request("/api/cron/tick")).status).toBe(401);
+    await app.request("/api/cron/tick", { headers: { "x-admin-token": "adm" } });
     let list = await (await app.request("/api/reports/daily")).json();
     expect(list.reports).toHaveLength(1);
 

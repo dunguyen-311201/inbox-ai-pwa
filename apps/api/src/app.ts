@@ -1,12 +1,16 @@
 import {
   AURA_CLINIC_FAQ,
   ClinicSafetyPolicy,
+  ConversationLeadQuery,
+  ConversationReportQuery,
   DEFAULT_HANDOFF_MESSAGE,
   type InboxVersion,
   InMemoryAutoReplySettingsStore,
   InMemoryConversationRepository,
   InMemoryFaqStore,
   InMemoryInboxVersion,
+  InMemoryJobQueue,
+  InMemoryReportStore,
   KeywordFaqMatcher,
   parseMessengerWebhook,
   parseTikTokWebhook,
@@ -25,6 +29,7 @@ import {
   CHANNELS,
   type ChannelGateway,
   Classification,
+  type Clock,
   type Conversation,
   type ConversationRepository,
   type Customer,
@@ -34,16 +39,26 @@ import {
   FaqEntry,
   type FaqMatcher,
   type FaqStore,
+  type FollowUpPolicy,
+  GenerateDailyReport,
   GenerateReplySuggestions,
   type IncomingMessage,
+  type JobQueue,
+  type LeadQuery,
   ListInbox,
   type MessageClassifier,
   NotFoundError,
   PRIORITIES,
   ReceiveIncomingMessage,
   type ReplySuggester,
+  type ReportQuery,
+  type ReportStore,
+  RunDueJobs,
   type SafetyPolicy,
+  ScheduleDailyReport,
+  ScheduleFollowUp,
   SENTIMENTS,
+  SendFollowUp,
   SendImageReply,
   SendReply,
 } from "@inbox/core";
@@ -81,6 +96,18 @@ export interface ChatbotDeps {
   safety?: SafetyPolicy;
 }
 
+type JobCounts = Record<"pending" | "running" | "done" | "dead", number>;
+
+/** Marketing automation (ADR-0016): job queue, follow-ups, daily reports, leads. */
+export interface AutomationDeps {
+  queue: JobQueue & { counts?(): Promise<JobCounts> };
+  reports?: ReportStore;
+  /** Defaults to computing from the conversation repository. */
+  reportQuery?: ReportQuery;
+  leads?: LeadQuery;
+  followUp?: FollowUpPolicy;
+}
+
 export interface AppDeps {
   classifier: MessageClassifier;
   suggester: ReplySuggester;
@@ -99,8 +126,14 @@ export interface AppDeps {
   inboxVersion?: InboxVersion;
   /** Last AI failure (fallback to rules/templates), for /api/health diagnostics. */
   aiStatus?: () => { lastError?: { message: string; at: string } };
-  /** Where server-side conversations live: "redis" survives cold starts, "memory" does not. */
-  inbox?: "redis" | "memory";
+  /** Where server-side conversations live: "redis"/"postgres" survive cold starts, "memory" does not. */
+  inbox?: "postgres" | "redis" | "memory";
+  /** SQL database behind conversations, jobs and reports. */
+  database?: "postgres" | "none";
+  automation?: AutomationDeps;
+  /** Vercel Cron sends `Authorization: Bearer <CRON_SECRET>`; required on /api/cron/* when set. */
+  cronSecret?: string;
+  clock?: Clock;
   chatbot?: ChatbotDeps;
   /** When set, FAQ and chatbot settings changes need the `x-admin-token` header. */
   adminToken?: string;
@@ -165,7 +198,7 @@ const view = (c: Conversation) => ({
 /** HTTP driving adapter (Hono). Pure factory → easy to test with app.request(). */
 export function createApp(deps: AppDeps) {
   const repo = deps.repo ?? new InMemoryConversationRepository();
-  const clock = new SystemClock();
+  const clock = deps.clock ?? new SystemClock();
   const ids = new RandomIds();
   const receive = new ReceiveIncomingMessage(repo, deps.classifier, clock, ids);
   const limiter = createRateLimiter(deps.rateLimitPerMinute ?? 30);
@@ -193,6 +226,31 @@ export function createApp(deps: AppDeps) {
     clock,
     ids,
   );
+
+  const automation = {
+    queue: deps.automation?.queue ?? new InMemoryJobQueue(),
+    reports: deps.automation?.reports ?? new InMemoryReportStore(),
+    reportQuery: deps.automation?.reportQuery ?? new ConversationReportQuery(repo),
+    leads: deps.automation?.leads ?? new ConversationLeadQuery(repo),
+    followUp: deps.automation?.followUp ?? { enabled: true, delayMinutes: 180 },
+  };
+  const scheduleFollowUp = new ScheduleFollowUp(
+    repo,
+    chatbot.faq,
+    automation.queue,
+    clock,
+    automation.followUp,
+  );
+  const dailyReport = new GenerateDailyReport(automation.reportQuery, automation.reports, clock);
+  const runJobs = new RunDueJobs(
+    automation.queue,
+    {
+      follow_up: new SendFollowUp(repo, chatbot.faq, deps.gateway, clock, ids),
+      daily_report: dailyReport,
+    },
+    clock,
+  );
+  const scheduleReport = new ScheduleDailyReport(automation.queue, clock);
 
   const app = new Hono().basePath("/api");
 
@@ -237,6 +295,14 @@ export function createApp(deps: AppDeps) {
     return deps.zalo.tokens ? deps.zalo.tokens.status() : "needs_auth";
   };
 
+  const jobCounts = async () => {
+    try {
+      return (await automation.queue.counts?.()) ?? null;
+    } catch (err) {
+      return { error: String((err as Error)?.message ?? err).slice(0, 200) };
+    }
+  };
+
   app.get("/health", async (c) =>
     c.json({
       ok: true,
@@ -244,6 +310,8 @@ export function createApp(deps: AppDeps) {
       provider: deps.provider ?? "none",
       model: deps.model,
       inbox: deps.inbox ?? "memory",
+      database: deps.database ?? "none",
+      jobs: await jobCounts(),
       aiError: deps.aiStatus?.().lastError ?? null,
       channels: { zalo: await zaloStatus(), messenger: deps.messenger ? "connected" : "off" },
     }),
@@ -307,6 +375,12 @@ export function createApp(deps: AppDeps) {
         });
         if (outcome.action === "skipped" && outcome.reason === "send_failed") {
           console.warn("auto-reply send failed:", outcome.error);
+        }
+        if (outcome.action === "replied") {
+          await scheduleFollowUp.execute({
+            conversationId: conversation.id,
+            faqId: outcome.faqId,
+          });
         }
       } catch (err) {
         // The message is stored; a person can still answer it from the inbox.
@@ -524,6 +598,50 @@ export function createApp(deps: AppDeps) {
         .slice(0, 5)
         .map(([faqId, count]) => ({ faqId, count })),
     });
+  });
+
+  // ---- Marketing automation: cron tick, daily reports, leads (ADR-0016) ----
+  const requireCron = async (
+    c: Parameters<Parameters<typeof app.use>[1]>[0],
+    next: () => Promise<void>,
+  ) => {
+    const secrets = [deps.cronSecret, deps.adminToken].filter(Boolean);
+    const bearer = c.req.header("authorization")?.replace(/^Bearer\s+/i, "");
+    const admin = c.req.header("x-admin-token");
+    if (secrets.length && !secrets.some((s) => s === bearer || s === admin)) {
+      return c.json({ error: "unauthorized" }, 401);
+    }
+    await next();
+  };
+  /** One scheduler pass: queue yesterday's report, then run every due job. */
+  const tick = async (c: Parameters<Parameters<typeof app.use>[1]>[0]) => {
+    const report = await scheduleReport.execute();
+    const jobs = await runJobs.execute();
+    if (jobs.done || jobs.retried || jobs.dead) await inboxVersion.bump();
+    return c.json({ report, jobs });
+  };
+  app.get("/cron/tick", requireCron, tick);
+  app.post("/cron/tick", requireCron, tick);
+
+  app.get("/reports/daily", async (c) => {
+    const limit = Math.min(90, Math.max(1, Number(c.req.query("limit") ?? 14) || 14));
+    return c.json({ reports: await automation.reports.list(limit) });
+  });
+  app.post("/reports/daily", requireAdmin, async (c) => {
+    const parsed = z
+      .object({ day: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) })
+      .safeParse(await c.req.json().catch(() => null));
+    if (!parsed.success) return c.json({ error: "invalid_body" }, 400);
+    try {
+      return c.json(await dailyReport.execute({ day: parsed.data.day }));
+    } catch (err) {
+      if (err instanceof DomainError) return c.json({ error: "invalid_day" }, 400);
+      throw err;
+    }
+  });
+  app.get("/leads", async (c) => {
+    const limit = Math.min(500, Math.max(1, Number(c.req.query("limit") ?? 100) || 100));
+    return c.json({ leads: await automation.leads.list(limit) });
   });
 
   // ---- Server-side inbox (used when webhooks are connected) ----

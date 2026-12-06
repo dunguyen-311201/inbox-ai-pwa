@@ -12,6 +12,7 @@ import {
   InMemoryAutoReplySettingsStore,
   InMemoryFaqStore,
   InMemoryInboxVersion,
+  InMemoryJobQueue,
   InMemoryOAuthStateStore,
   InMemoryZaloTokenStore,
   KeywordFaqMatcher,
@@ -49,8 +50,22 @@ import {
   LlmReplySuggester,
   OpenAiJsonClient,
 } from "@inbox/adapters/llm";
-import type { FaqMatcher, MessageClassifier, ReplySuggester } from "@inbox/core";
-import type { AppDeps, ChatbotDeps, ZaloDeps } from "./app";
+import {
+  createPgClient,
+  PostgresConversationRepository,
+  PostgresJobQueue,
+  PostgresLeadQuery,
+  PostgresReportQuery,
+  PostgresReportStore,
+  withMigrations,
+} from "@inbox/adapters/postgres";
+import type {
+  ConversationRepository,
+  FaqMatcher,
+  MessageClassifier,
+  ReplySuggester,
+} from "@inbox/core";
+import type { AppDeps, AutomationDeps, ChatbotDeps, ZaloDeps } from "./app";
 
 export const AI_PROVIDERS = ["claude", "gemini", "openai"] as const;
 export type AiProvider = (typeof AI_PROVIDERS)[number] | "none";
@@ -196,6 +211,30 @@ function wireChatbot(
   };
 }
 
+/**
+ * Postgres (ADR-0016): conversations, job queue, daily reports and leads. Neon via the Vercel
+ * Marketplace sets POSTGRES_URL / DATABASE_URL; Railway sets DATABASE_URL. The schema is
+ * migrated on first use.
+ */
+function wirePostgres(
+  env: Env,
+): { repo: ConversationRepository; automation: Omit<AutomationDeps, "followUp"> } | undefined {
+  const url = (env.DATABASE_URL ?? env.POSTGRES_URL)?.trim();
+  if (!url) return undefined;
+  const db = withMigrations(createPgClient(url));
+  return {
+    repo: new PostgresConversationRepository(db),
+    automation: {
+      queue: new PostgresJobQueue(db),
+      reports: new PostgresReportStore(db),
+      reportQuery: new PostgresReportQuery(db),
+      leads: new PostgresLeadQuery(db),
+    },
+  };
+}
+
+const isOff = (v: string | undefined) => /^(0|false|off|no)$/i.test(v?.trim() ?? "");
+
 /** Composition root: wires adapters from environment variables. */
 export function depsFromEnv(env: Env = process.env): AppDeps {
   const ai = wireAi(env);
@@ -208,6 +247,12 @@ export function depsFromEnv(env: Env = process.env): AppDeps {
   const rules = new RuleBasedClassifier();
   const templates = new TemplateReplySuggester();
   const redis = wireRedis(env);
+  const sql = wirePostgres(env);
+  const delay = Number(env.FOLLOW_UP_DELAY_MINUTES ?? 180);
+  const followUp = {
+    enabled: !isOff(env.FOLLOW_UP_ENABLED),
+    delayMinutes: Number.isFinite(delay) && delay > 0 ? delay : 180,
+  };
   const zalo = wireZalo(env, redis);
   const pageToken = env.MESSENGER_PAGE_ACCESS_TOKEN?.trim();
   const zaloGateway = zalo?.tokens
@@ -246,8 +291,12 @@ export function depsFromEnv(env: Env = process.env): AppDeps {
       .filter(Boolean),
     rateLimitPerMinute: Number(env.RATE_LIMIT_PER_MINUTE ?? 30),
     businessContext: env.BUSINESS_CONTEXT?.trim() || AURA_CLINIC_CONTEXT,
-    ...(redis ? { repo: new RedisConversationRepository(redis) } : {}),
-    inbox: redis ? "redis" : "memory",
+    ...(sql ? { repo: sql.repo } : redis ? { repo: new RedisConversationRepository(redis) } : {}),
+    inbox: sql ? "postgres" : redis ? "redis" : "memory",
+    database: sql ? "postgres" : "none",
+    // Without a database the queue lives in memory: fine for one long-running server only.
+    automation: sql ? { ...sql.automation, followUp } : { queue: new InMemoryJobQueue(), followUp },
+    ...(env.CRON_SECRET?.trim() ? { cronSecret: env.CRON_SECRET.trim() } : {}),
     inboxVersion: redis ? new RedisInboxVersion(redis) : new InMemoryInboxVersion(),
     aiStatus: () => (lastError ? { lastError } : {}),
     chatbot: wireChatbot(env, redis, ai.faqMatcher, log),
