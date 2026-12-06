@@ -34,11 +34,18 @@ export interface ConversationSnapshot {
   suggestions: ReplySuggestionProps[];
   /** Present while the bot has handed this conversation to a person. */
   handoff?: Handoff;
+  /** Every handover and when a person took over (response-time reports). */
+  handoffHistory?: HandoffRecord[];
 }
 
 export interface Handoff {
   reason: HandoffReason;
   at: string;
+}
+
+export interface HandoffRecord extends Handoff {
+  /** When a person first replied after the handover. */
+  resolvedAt?: string;
 }
 
 interface NewMessage {
@@ -60,6 +67,7 @@ export class Conversation {
   private _suggestions: ReplySuggestion[] = [];
   private _events: DomainEvent[] = [];
   private _handoff: Handoff | null = null;
+  private _handoffHistory: HandoffRecord[] = [];
 
   private constructor(
     readonly id: string,
@@ -108,9 +116,14 @@ export class Conversation {
     return this._handoff;
   }
 
+  get handoffHistory(): readonly HandoffRecord[] {
+    return this._handoffHistory;
+  }
+
   requestHuman(reason: HandoffReason, at: Date): void {
     if (this._handoff) return;
     this._handoff = { reason, at: at.toISOString() };
+    this._handoffHistory.push({ ...this._handoff });
     this._events.push({
       type: "HandoffRequested",
       conversationId: this.id,
@@ -204,7 +217,11 @@ export class Conversation {
       ...(by?.faqId ? { faqId: by.faqId } : {}),
     });
     // A person answering takes the conversation back from the handover queue.
-    if (!by) this._handoff = null;
+    if (!by && this._handoff) {
+      const open = [...this._handoffHistory].reverse().find((h) => !h.resolvedAt);
+      if (open) open.resolvedAt = msg.sentAt.toISOString();
+      this._handoff = null;
+    }
     // The bot's holding message must not hide a handed-over conversation from staff.
     if (!(by && this._handoff)) {
       this._status = "replied";
@@ -246,6 +263,9 @@ export class Conversation {
       classification: this._classification?.toJSON() ?? null,
       suggestions: this._suggestions.map((s) => s.toJSON()),
       ...(this._handoff ? { handoff: { ...this._handoff } } : {}),
+      ...(this._handoffHistory.length
+        ? { handoffHistory: this._handoffHistory.map((h) => ({ ...h })) }
+        : {}),
     };
   }
 
@@ -265,6 +285,9 @@ export class Conversation {
     c._classification = s.classification ? Classification.create(s.classification) : null;
     c._suggestions = s.suggestions.map((x) => ReplySuggestion.create(x));
     c._handoff = s.handoff ? { ...s.handoff } : null;
+    // Snapshots saved before the history existed only know the open handover.
+    c._handoffHistory =
+      s.handoffHistory?.map((h) => ({ ...h })) ?? (s.handoff ? [{ ...s.handoff }] : []);
     return c;
   }
 }

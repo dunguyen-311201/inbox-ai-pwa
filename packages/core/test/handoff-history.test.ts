@@ -18,7 +18,10 @@ describe("Conversation handoff history (for SLA reports)", () => {
   it("records when a person takes over a handed-over conversation", () => {
     const c = conv();
     c.requestHuman("complication", at(1));
-    c.reply({ id: "b1", text: "Dạ chuyên viên sẽ hỗ trợ bạn ngay ạ.", sentAt: at(1) }, { by: "bot" });
+    c.reply(
+      { id: "b1", text: "Dạ chuyên viên sẽ hỗ trợ bạn ngay ạ.", sentAt: at(1) },
+      { by: "bot" },
+    );
     expect(c.handoffHistory).toEqual([{ reason: "complication", at: at(1).toISOString() }]);
 
     c.reply({ id: "s1", text: "Chào bạn, mình là bác sĩ Hà.", sentAt: at(13) });

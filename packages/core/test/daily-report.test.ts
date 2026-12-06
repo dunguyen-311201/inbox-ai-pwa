@@ -25,9 +25,15 @@ function sampleConversations() {
   });
   lan.receiveCustomerMessage({ id: "l1", text: "Bảng giá trị mụn?", sentAt: vn(9) });
   lan.reply({ id: "l2", text: "Giá…", sentAt: vn(9, 1) }, { by: "bot", faqId: "price-list" });
-  lan.reply({ id: "l3", text: "Hỏi thăm", sentAt: vn(12, 1) }, { by: "bot", faqId: FOLLOW_UP_MARKER });
+  lan.reply(
+    { id: "l3", text: "Hỏi thăm", sentAt: vn(12, 1) },
+    { by: "bot", faqId: FOLLOW_UP_MARKER },
+  );
   lan.receiveCustomerMessage({ id: "l4", text: "Cho mình đặt lịch", sentAt: vn(12, 30) });
-  lan.reply({ id: "l5", text: "Đặt lịch…", sentAt: vn(12, 31) }, { by: "bot", faqId: "book-appointment" });
+  lan.reply(
+    { id: "l5", text: "Đặt lịch…", sentAt: vn(12, 31) },
+    { by: "bot", faqId: "book-appointment" },
+  );
 
   // Minh: complication → handover, staff answers 12 minutes later.
   const minh = Conversation.open({
@@ -61,7 +67,10 @@ function sampleConversations() {
   });
   quiet.receiveCustomerMessage({ id: "q1", text: "Có trị nám không?", sentAt: vn(8) });
   quiet.reply({ id: "q2", text: "Có ạ", sentAt: vn(8, 1) }, { by: "bot", faqId: "melasma" });
-  quiet.reply({ id: "q3", text: "Hỏi thăm", sentAt: vn(11, 1) }, { by: "bot", faqId: FOLLOW_UP_MARKER });
+  quiet.reply(
+    { id: "q3", text: "Hỏi thăm", sentAt: vn(11, 1) },
+    { by: "bot", faqId: FOLLOW_UP_MARKER },
+  );
   return [lan, minh, hoa, quiet];
 }
 

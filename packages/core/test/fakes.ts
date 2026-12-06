@@ -89,7 +89,6 @@ export class RecordingGateway implements ChannelGateway {
   }
 }
 
-
 /** Test double of the durable job queue (Postgres in production). */
 export class FakeJobQueue implements JobQueue {
   jobs: (Job & {

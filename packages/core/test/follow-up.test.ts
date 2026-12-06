@@ -172,9 +172,9 @@ describe("SendFollowUp (job handler)", () => {
 
   it("skips a conversation that no longer exists", async () => {
     const { send } = await setup("price-list");
-    expect(await send.handle({ ...job, payload: { conversationId: "nope", afterMessageId: "x" } })).toBe(
-      "skipped:not_found",
-    );
+    expect(
+      await send.handle({ ...job, payload: { conversationId: "nope", afterMessageId: "x" } }),
+    ).toBe("skipped:not_found");
   });
 
   it("throws on channel errors so the queue retries", async () => {
