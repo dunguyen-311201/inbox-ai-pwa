@@ -24,6 +24,15 @@ const KB = FaqKnowledgeBase.create([
   entry("address", "location", "Địa chỉ"),
   entry("book-appointment", "booking", "Đặt lịch"),
   entry("free-skin-check", "booking", "Soi da miễn phí"),
+  FaqEntry.create({
+    id: "current-promotion",
+    topic: "promotion",
+    question: "Đang có ưu đãi gì?",
+    variants: [],
+    answer: "Dạ tháng này giảm [[%]] ạ.",
+    quickLabel: "Ưu đãi",
+    followUps: [],
+  }),
 ]);
 
 const faq: FaqStore = {
@@ -124,7 +133,7 @@ describe("SendFollowUp (job handler)", () => {
   const job = { id: "j1", type: "follow_up" as const, runAt: minutes(181), attempts: 1 };
   const payload = { conversationId: "c1", afterMessageId: "b1" };
 
-  it("nudges a quiet customer once, with booking buttons", async () => {
+  it("nudges a quiet customer once, with booking buttons the bot can answer", async () => {
     const { send, gateway, repo, clock } = await setup("price-list");
     clock.current = minutes(181);
     expect(await send.handle({ ...job, payload })).toBe("sent");

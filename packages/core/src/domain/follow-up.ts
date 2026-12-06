@@ -15,7 +15,7 @@ export const FOLLOW_UP_TOPICS: readonly FaqTopic[] = [
 export const FOLLOW_UP_OFFERS = ["book-appointment", "free-skin-check", "current-promotion"];
 
 export const FOLLOW_UP_TEXT =
-  "Dạ Aura Clinic xin phép hỏi thăm ạ: bạn còn băn khoăn gì cần tư vấn thêm không? Nếu bạn muốn, mình đặt lịch soi da miễn phí để bác sĩ tư vấn trực tiếp nhé.";
+  "Dạ Aura Clinic xin phép hỏi thăm ạ: bạn còn băn khoăn gì cần tư vấn thêm không? Nếu bạn muốn, mình đặt lịch để bác sĩ soi da và tư vấn trực tiếp cho bạn nhé.";
 
 /** Markers such as `__clarify` and `__follow_up` are bot moves, not FAQ answers. */
 export const isBotMarker = (faqId: string) => faqId.startsWith("__");

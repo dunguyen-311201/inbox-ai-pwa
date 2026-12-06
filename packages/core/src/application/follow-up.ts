@@ -1,4 +1,9 @@
-import { isWithinReplyWindow, MENU_FAQ_ID, QUICK_REPLY_CHANNELS } from "../domain/faq";
+import {
+  type FaqEntry,
+  isWithinReplyWindow,
+  MENU_FAQ_ID,
+  QUICK_REPLY_CHANNELS,
+} from "../domain/faq";
 import {
   FOLLOW_UP_MARKER,
   FOLLOW_UP_OFFERS,
@@ -100,7 +105,10 @@ export class SendFollowUp implements JobHandler {
     }
 
     const { kb } = await this.faq.load();
-    const offers = FOLLOW_UP_OFFERS.map((id) => kb.get(id)).filter((e) => e !== undefined);
+    // Only buttons the bot can answer on its own (no `[[...]]` blanks left in the answer).
+    const offers = FOLLOW_UP_OFFERS.map((id) => kb.get(id)).filter(
+      (e): e is FaqEntry => e !== undefined && !e.needsOwnerInput(),
+    );
     const buttons = QUICK_REPLY_CHANNELS.includes(conversation.channel);
     const text =
       buttons || !offers.length
