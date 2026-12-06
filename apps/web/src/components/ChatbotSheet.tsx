@@ -1,5 +1,6 @@
 import {
   type AutoReplySettings,
+  type DailyReport,
   FAQ_TOPIC_LABELS,
   FAQ_TOPICS,
   type FaqEntryProps,
@@ -51,6 +52,7 @@ export function ChatbotSheet({ apiBaseUrl, onClose }: Props) {
   const [tried, setTried] = useState<TryResult | null>(null);
   const [status, setStatus] = useState<string>("Đang tải…");
   const [starters, setStarters] = useState<StartersView | null>(null);
+  const [report, setReport] = useState<DailyReport | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -62,6 +64,10 @@ export function ChatbotSheet({ apiBaseUrl, onClose }: Props) {
       setStatus("");
       // Optional: older servers have no starters endpoint.
       api.starters().then(setStarters, () => setStarters(null));
+      api.dailyReports(1).then(
+        (r) => setReport(r[0] ?? null),
+        () => setReport(null),
+      );
     } catch (err) {
       setStatus(`Không kết nối được API chatbot: ${(err as Error).message}`);
     }
@@ -180,6 +186,45 @@ export function ChatbotSheet({ apiBaseUrl, onClose }: Props) {
             <div>
               <strong>{stats.conversations}</strong>
               <small>Hội thoại</small>
+            </div>
+          </section>
+        )}
+
+        {report && (
+          <section className="cb-card" aria-label="Báo cáo ngày">
+            <h3>Báo cáo ngày {formatDay(report.day)}</h3>
+            <div className="cb-stats">
+              <div>
+                <strong>{report.inboundMessages}</strong>
+                <small>Tin khách nhắn</small>
+              </div>
+              <div>
+                <strong>{report.botReplies}</strong>
+                <small>Tin bot gửi</small>
+              </div>
+              <div>
+                <strong>{report.handoffs}</strong>
+                <small>
+                  Chuyển nhân viên
+                  {report.avgHandoffResponseMinutes !== null
+                    ? ` · ${report.avgHandoffResponseMinutes} phút`
+                    : ""}
+                </small>
+              </div>
+              <div>
+                <strong>
+                  {report.followUpReplies}/{report.followUpsSent}
+                </strong>
+                <small>Khách trả lời tin hỏi thăm</small>
+              </div>
+              <div>
+                <strong>{report.newConversations}</strong>
+                <small>Khách mới</small>
+              </div>
+              <div>
+                <strong>{report.staffReplies}</strong>
+                <small>Tin nhân viên gửi</small>
+              </div>
             </div>
           </section>
         )}
@@ -394,4 +439,10 @@ function TryView({ result }: { result: TryResult }) {
       )}
     </div>
   );
+}
+
+/** 2026-12-05 → 05/12 */
+function formatDay(day: string) {
+  const [, m, d] = day.split("-");
+  return `${d}/${m}`;
 }
