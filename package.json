@@ -12,7 +12,7 @@
     "dev:api": "npm run dev -w @inbox/api",
     "build": "npm run build -w @inbox/web",
     "build:vercel": "node scripts/build-vercel.mjs",
-    "build:api": "esbuild apps/api/src/server.ts --bundle --platform=node --target=node22 --format=esm --outfile=apps/api/dist/server.mjs --banner:js=\"import { createRequire } from 'module'; const require = createRequire(import.meta.url);\"",
+    "build:api": "esbuild apps/api/src/server.ts --bundle --platform=node --target=node22 --format=esm --external:pg-native --outfile=apps/api/dist/server.mjs --banner:js=\"import { createRequire } from 'module'; const require = createRequire(import.meta.url);\"",
     "start:api": "node apps/api/dist/server.mjs",
     "test": "vitest run",
     "test:watch": "vitest",

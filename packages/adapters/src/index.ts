@@ -8,6 +8,7 @@ export * from "./fallback";
 export * from "./faq";
 export * from "./ids";
 export * from "./persistence/in-memory-repository";
+export * from "./persistence/jobs-memory";
 export * from "./persistence/key-value-repository";
 export * from "./persistence/redis";
 export * from "./seed";

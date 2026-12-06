@@ -17,3 +17,4 @@
 | [0013](0013-multiple-ai-providers.md) | Nhiều nhà cung cấp AI: Claude, Gemini, OpenAI | Chấp nhận |
 | [0014](0014-zalo-oa-and-upstash-redis.md) | Zalo OA thật + inbox server trên Upstash Redis | Chấp nhận |
 | [0015](0015-faq-chatbot-auto-reply.md) | Chatbot FAQ tự trả lời, cache Redis, chuyển nhân viên | Chấp nhận |
+| [0016](0016-postgres-job-queue-and-cron.md) | Postgres cho hội thoại/lead/báo cáo, hàng đợi job + cron | Chấp nhận |

@@ -8,11 +8,17 @@
   "exports": {
     ".": "./src/index.ts",
     "./claude": "./src/claude/index.ts",
-    "./llm": "./src/llm/index.ts"
+    "./llm": "./src/llm/index.ts",
+    "./postgres": "./src/postgres/index.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.15.0",
     "@inbox/core": "*",
+    "pg": "^8.23.1",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
+    "@types/pg": "^8.23.1"
   }
 }

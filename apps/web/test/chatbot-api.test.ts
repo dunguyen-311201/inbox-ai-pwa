@@ -58,4 +58,14 @@ describe("ChatbotApi", () => {
     expect(calls[0]?.url).toBe("/api/faq/match");
     expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({ text: "ở đâu" });
   });
+
+  it("loads the daily reports and the leads", async () => {
+    const { f, calls } = fakeFetch({ reports: [{ day: "2026-12-05" }] });
+    const api = new ChatbotApi("", f);
+    expect(await api.dailyReports(7)).toEqual([{ day: "2026-12-05" }]);
+    expect(calls[0]?.url).toBe("/api/reports/daily?limit=7");
+    const leads = fakeFetch({ leads: [{ conversationId: "c1" }] });
+    expect(await new ChatbotApi("", leads.f).leads()).toEqual([{ conversationId: "c1" }]);
+    expect(leads.calls[0]?.url).toBe("/api/leads?limit=100");
+  });
 });

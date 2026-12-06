@@ -2,8 +2,10 @@ import type { Channel } from "../domain/channel";
 import type { Classification } from "../domain/classification";
 import type { Conversation, Customer } from "../domain/conversation";
 import type { FaqEntry, FaqKnowledgeBase, HandoffReason } from "../domain/faq";
+import type { Lead } from "../domain/lead";
 import type { Message, MessageAttachment } from "../domain/message";
 import type { ReplySuggestion } from "../domain/reply-suggestion";
+import type { DailyReport, DailyStats, ReportRange } from "../domain/report";
 
 /** Driven port: persistence of the Conversation aggregate. */
 export interface ConversationRepository {
@@ -141,4 +143,60 @@ export interface AutoReplySettings {
 export interface AutoReplySettingsStore {
   get(): Promise<AutoReplySettings>;
   save(settings: AutoReplySettings): Promise<void>;
+}
+
+// ---- Background jobs (queue + cron) ----
+
+export const JOB_TYPES = ["follow_up", "daily_report"] as const;
+export type JobType = (typeof JOB_TYPES)[number];
+
+export interface NewJob {
+  type: JobType;
+  payload: Record<string, string>;
+  runAt: Date;
+  /** At most one job per key, ever (e.g. `daily_report:2026-12-05`): makes enqueue idempotent. */
+  dedupeKey: string;
+}
+
+export interface Job {
+  id: string;
+  type: JobType;
+  payload: Record<string, string>;
+  runAt: Date;
+  /** Including the current run. */
+  attempts: number;
+}
+
+/** Driven port: durable job queue (Postgres `jobs` table in production). */
+export interface JobQueue {
+  /** false when a job with the same dedupe key already exists. */
+  enqueue(job: NewJob): Promise<boolean>;
+  /** Locks and returns due jobs so that concurrent workers never run the same job twice. */
+  claimDue(now: Date, limit: number): Promise<Job[]>;
+  complete(id: string, result: string): Promise<void>;
+  /** `retryAt` null: give up (dead letter). */
+  fail(id: string, error: string, retryAt: Date | null): Promise<void>;
+}
+
+export interface JobHandler {
+  /** Returns a short outcome ("sent", "skipped:…"); throws to have the job retried. */
+  handle(job: Job): Promise<string>;
+}
+
+// ---- Reports and leads (read models) ----
+
+export interface ReportQuery {
+  dailyStats(range: ReportRange): Promise<DailyStats>;
+}
+
+export interface ReportStore {
+  /** Replaces the report of the same day. */
+  save(report: DailyReport): Promise<void>;
+  /** Newest first. */
+  list(limit: number): Promise<DailyReport[]>;
+}
+
+export interface LeadQuery {
+  /** Most recently active first. */
+  list(limit: number): Promise<Lead[]>;
 }

@@ -21,6 +21,8 @@ await build({
   target: "node22",
   format: "esm",
   outfile: `${fn}/index.mjs`,
+  // node-postgres optionally loads the native binding; we use the pure JS driver.
+  external: ["pg-native"],
   banner: {
     js: "import { createRequire } from 'module'; const require = createRequire(import.meta.url);",
   },
@@ -45,6 +47,9 @@ writeFileSync(
   JSON.stringify(
     {
       version: 3,
+      // Vercel Cron (Hobby: once a day). 01:00 UTC = 08:00 in Vietnam: yesterday's report,
+      // plus any due follow-ups. More frequent ticks: see docs/05-deployment.md (ADR-0016).
+      crons: [{ path: "/api/cron/tick", schedule: "0 1 * * *" }],
       routes: [
         { src: "/sw.js", headers: { "cache-control": "no-cache" }, continue: true },
         {

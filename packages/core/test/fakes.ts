@@ -3,7 +3,10 @@ import type {
   Clock,
   ConversationRepository,
   IdGenerator,
+  Job,
+  JobQueue,
   MessageClassifier,
+  NewJob,
   ReplySuggester,
 } from "../src/application/ports";
 import { Classification } from "../src/domain/classification";
@@ -83,5 +86,47 @@ export class RecordingGateway implements ChannelGateway {
   async send(input: { channel: string; recipientExternalId: string; text: string }) {
     this.sent.push({ channel: input.channel, to: input.recipientExternalId, text: input.text });
     return { externalMessageId: `ext-${this.sent.length}` };
+  }
+}
+
+/** Test double of the durable job queue (Postgres in production). */
+export class FakeJobQueue implements JobQueue {
+  jobs: (Job & {
+    dedupeKey: string;
+    status: "pending" | "running" | "done" | "dead";
+    result?: string;
+    error?: string;
+  })[] = [];
+  async enqueue(job: NewJob) {
+    if (this.jobs.some((j) => j.dedupeKey === job.dedupeKey)) return false;
+    this.jobs.push({ ...job, id: `job-${this.jobs.length + 1}`, attempts: 0, status: "pending" });
+    return true;
+  }
+  async claimDue(now: Date, limit: number) {
+    const due = this.jobs
+      .filter((j) => j.status === "pending" && j.runAt.getTime() <= now.getTime())
+      .slice(0, limit);
+    for (const j of due) {
+      j.status = "running";
+      j.attempts += 1;
+    }
+    return due.map(({ id, type, payload, runAt, attempts }) => ({
+      id,
+      type,
+      payload,
+      runAt,
+      attempts,
+    }));
+  }
+  async complete(id: string, result: string) {
+    const j = this.jobs.find((x) => x.id === id);
+    if (j) Object.assign(j, { status: "done", result });
+  }
+  async fail(id: string, error: string, retryAt: Date | null) {
+    const j = this.jobs.find((x) => x.id === id);
+    if (!j) return;
+    j.error = error;
+    if (retryAt) Object.assign(j, { status: "pending", runAt: retryAt });
+    else j.status = "dead";
   }
 }

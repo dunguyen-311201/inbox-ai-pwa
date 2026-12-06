@@ -1,4 +1,10 @@
-import type { AutoReplySettings, FaqEntryProps, HandoffReason } from "@inbox/core";
+import type {
+  AutoReplySettings,
+  DailyReport,
+  FaqEntryProps,
+  HandoffReason,
+  Lead,
+} from "@inbox/core";
 
 export type FaqItem = FaqEntryProps & { needsOwnerInput?: boolean };
 
@@ -86,6 +92,13 @@ export class ChatbotApi {
       method: "POST",
       body: {},
     });
+  }
+  /** Daily chatbot/staff reports built by the cron job, newest first. */
+  async dailyReports(limit = 7) {
+    return (await this.call<{ reports: DailyReport[] }>(`/reports/daily?limit=${limit}`)).reports;
+  }
+  async leads(limit = 100) {
+    return (await this.call<{ leads: Lead[] }>(`/leads?limit=${limit}`)).leads;
   }
   tryQuestion(text: string) {
     return this.call<TryResult>("/faq/match", { method: "POST", body: { text } });
