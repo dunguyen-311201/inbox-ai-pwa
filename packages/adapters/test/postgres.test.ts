@@ -15,13 +15,13 @@ import {
   PostgresReportStore,
 } from "../src/postgres";
 import type { SqlClient } from "../src/postgres/sql";
-import { pglite } from "./pglite";
+import { testDatabase } from "./pglite";
 import { sampleConversations, vn } from "./report-fixture";
 
 let db: SqlClient;
 
 beforeEach(async () => {
-  db = pglite();
+  db = await testDatabase();
   await migrate(db);
 });
 
@@ -29,7 +29,7 @@ describe("migrate", () => {
   it("creates the schema once and can run again", async () => {
     await migrate(db);
     const tables = await db.query<{ table_name: string }>(
-      "select table_name from information_schema.tables where table_schema = 'public' order by 1",
+      "select table_name from information_schema.tables where table_schema = current_schema() order by 1",
     );
     expect(tables.map((t) => t.table_name)).toEqual(
       expect.arrayContaining([
