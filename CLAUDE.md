@@ -15,6 +15,7 @@ và gợi ý 3 câu trả lời bằng Claude. Đọc `docs/01-idea.md` trước
 - `packages/adapters` — hiện thực ports: Claude (`/claude` entry, lazy trong browser),
   rule-based classifier, template suggester, fallback decorators, channel mappers
   (anti-corruption layer cho webhook Messenger/Zalo/TikTok), repositories.
+  Postgres (repository, job queue, báo cáo SQL) ở entry riêng `/postgres`, chỉ dùng ở server (ADR-0016).
 - `apps/api` — Hono HTTP adapter + composition root (`src/config.ts`).
 - `apps/web` — React PWA (Vite). Composition root: `src/services/container.ts`.
 

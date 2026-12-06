@@ -6,7 +6,8 @@
 | PWA | Vercel (static, CDN) | Vercel |
 | API | Vercel Function (Hono, Build Output API) | NestJS container trên **Railway**, image trên **Docker Hub** |
 | Secrets | Vercel env | **Doppler** → sync sang Vercel/Railway/GitHub Actions |
-| DB / cache | – (trình duyệt) | Postgres (Railway/Neon) · Redis (Railway/Upstash) |
+| DB / cache | Postgres (Neon qua Vercel Marketplace, tuỳ chọn) · Upstash Redis | Postgres (Railway/Neon) · Redis (Railway/Upstash) |
+| Job nền | Vercel Cron 08:00 + cron ngoài | Scheduler trong container Railway (ADR-0016) |
 
 ## 1. Vercel (khuyến nghị cho demo)
 1. vercel.com → **Add New → Project → Import** repo `inbox-ai-pwa`. Framework: *Other* (đã có `vercel.json`).
@@ -31,6 +32,23 @@ curl localhost:8787/api/health
 - Railway: New Project → Deploy from Docker image `<user>/inbox-ai-api:latest` (hoặc từ repo, dùng Dockerfile),
   đặt biến môi trường như trên, health check `/api/health`. Gán domain → dùng làm `apiBaseUrl` trong Cài đặt PWA
   và thêm domain PWA vào `CORS_ORIGINS`.
+
+## 2b. Postgres, hàng đợi job và cron (ADR-0016)
+- **Vercel**: Storage → Marketplace → **Neon** (Postgres) → Connect project. Neon đặt sẵn `DATABASE_URL` /
+  `POSTGRES_URL`. Không cần chạy migration tay: bảng tự tạo ở request đầu tiên. Đặt `CRON_SECRET`
+  (chuỗi ngẫu nhiên ≥ 16 ký tự): Vercel Cron gọi `/api/cron/tick` lúc 08:00 giờ VN mỗi ngày (báo cáo
+  hôm qua). Gói Hobby chỉ chạy cron 1 lần/ngày, nên để tin hỏi thăm đi đúng giờ, tạo thêm một lịch
+  ở cron-job.org (miễn phí) mỗi 10 phút: `GET https://<domain>/api/cron/tick`, header
+  `Authorization: Bearer <CRON_SECRET>`.
+- **Railway / Docker**: thêm Postgres plugin (đặt `DATABASE_URL`). Server tự chạy job mỗi
+  `JOB_POLL_SECONDS` giây, không cần cron ngoài; chạy nhiều replica vẫn an toàn.
+- Cục bộ: `docker run -d -p 5432:5432 -e POSTGRES_PASSWORD=aura postgres:17` rồi
+  `DATABASE_URL=postgres://postgres:aura@localhost:5432/postgres npm run dev:api`.
+- Xem: `GET /api/health` (`database`, số job theo trạng thái), `GET /api/reports/daily`,
+  `GET /api/leads`, `POST /api/reports/daily {"day":"2026-12-05"}` (admin) để tạo lại báo cáo một ngày.
+  Báo cáo mới nhất hiện trong tab Chatbot của app.
+- Truy vấn tay (psql/Neon console): `select * from leads;`, `select type, status, attempts, result,
+  last_error from jobs order by created_at desc;`.
 
 ## 3. Doppler (quản lý bí mật)
 ```bash
@@ -113,5 +131,10 @@ Không có API DM công khai. Lựa chọn: (a) đăng ký TikTok Shop Partner (
 | `AUTO_REPLY_THRESHOLD` | Không | 0.75 | Độ tin cậy tối thiểu để bot tự gửi |
 | `AUTO_REPLY_HANDOFF_MESSAGE` | Không | câu mặc định | Tin gửi khách khi chuyển nhân viên (rỗng = không gửi) |
 | `FAQ_CACHE_TTL_SECONDS` | Không | 604800 | Thời gian cache câu hỏi → FAQ trên Redis |
-| `ADMIN_TOKEN` | Nên có | – | Bảo vệ `PUT /api/faq` và `/api/chatbot/settings` |
+| `ADMIN_TOKEN` | Nên có | – | Bảo vệ `PUT /api/faq` và `/api/chatbot/settings` (và `/api/cron/tick` khi không có `CRON_SECRET`) |
+| `DATABASE_URL` / `POSTGRES_URL` | Nên có | – | Postgres: hội thoại, lead, báo cáo, hàng đợi job (ADR-0016) |
+| `CRON_SECRET` | Khi có cron | – | Vercel Cron gửi `Authorization: Bearer <CRON_SECRET>` tới `/api/cron/tick` |
+| `FOLLOW_UP_ENABLED` | Không | `true` | Tin hỏi thăm khách hỏi giá/dịch vụ rồi im lặng |
+| `FOLLOW_UP_DELAY_MINUTES` | Không | 180 | Chờ bao lâu sau câu trả lời của bot (phải < 24 h với Messenger) |
+| `JOB_POLL_SECONDS` | Không | 60 | Server Node/Docker tự chạy job mỗi N giây (0 = tắt) |
 | `PORT` | Không | 8787 | Server Node/Docker |

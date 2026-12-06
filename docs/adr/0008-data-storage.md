@@ -1,6 +1,6 @@
 # ADR-0008: Lưu trữ — trình duyệt (GĐ1) → Postgres + Redis (GĐ2)
 
-- Trạng thái: Chấp nhận · Ngày: 2026-12-01
+- Trạng thái: Chấp nhận · Ngày: 2026-12-01 · Phần hàng đợi BullMQ thay bởi ADR-0016 (job trên Postgres)
 
 ## Bối cảnh
 Demo cần chạy không cần DB. Sản phẩm thật cần lưu hội thoại đa thiết bị, hàng đợi xử lý webhook, chống trùng,
