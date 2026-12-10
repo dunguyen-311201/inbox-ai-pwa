@@ -1,8 +1,10 @@
 import {
   AURA_CLINIC_FAQ,
+  type AutoReplyLog,
   ClinicSafetyPolicy,
   DEFAULT_HANDOFF_MESSAGE,
   type InboxVersion,
+  InMemoryAutoReplyLog,
   InMemoryAutoReplySettingsStore,
   InMemoryConversationRepository,
   InMemoryFaqStore,
@@ -102,6 +104,8 @@ export interface AppDeps {
   /** Where server-side conversations live: "redis" survives cold starts, "memory" does not. */
   inbox?: "redis" | "memory";
   chatbot?: ChatbotDeps;
+  /** Recent auto-reply decisions (Redis in production) shown in the Chatbot tab. */
+  autoReplyLog?: AutoReplyLog;
   /** When set, FAQ and chatbot settings changes need the `x-admin-token` header. */
   adminToken?: string;
 }
@@ -183,6 +187,7 @@ export function createApp(deps: AppDeps) {
       }),
     safety: deps.chatbot?.safety ?? new ClinicSafetyPolicy(),
   };
+  const autoReplyLog = deps.autoReplyLog ?? new InMemoryAutoReplyLog();
   const autoReply = new AutoReplyToCustomer(
     repo,
     chatbot.faq,
@@ -300,6 +305,11 @@ export function createApp(deps: AppDeps) {
       // 1) store + show the message at once, 2) let the bot answer, 3) classify (AI, slowest).
       const { conversation } = await receive.execute(m, { classify: false });
       await inboxVersion.bump();
+      const logged = {
+        at: new Date().toISOString(),
+        channel: m.channel,
+        customer: conversation.customer.displayName,
+      };
       try {
         const outcome = await autoReply.execute({
           conversationId: conversation.id,
@@ -308,9 +318,19 @@ export function createApp(deps: AppDeps) {
         if (outcome.action === "skipped" && outcome.reason === "send_failed") {
           console.warn("auto-reply send failed:", outcome.error);
         }
+        await autoReplyLog
+          .record({
+            ...logged,
+            action: outcome.action,
+            ...("reason" in outcome && outcome.reason ? { reason: outcome.reason } : {}),
+            ...("error" in outcome && outcome.error ? { error: outcome.error.slice(0, 300) } : {}),
+          })
+          .catch(() => {});
       } catch (err) {
         // The message is stored; a person can still answer it from the inbox.
-        console.warn("auto-reply failed:", (err as Error)?.message);
+        const error = String((err as Error)?.message ?? err).slice(0, 300);
+        console.warn("auto-reply failed:", error);
+        await autoReplyLog.record({ ...logged, action: "error", error }).catch(() => {});
       }
       await inboxVersion.bump();
       await receive.execute(m);
@@ -511,6 +531,7 @@ export function createApp(deps: AppDeps) {
     const all = await repo.list();
     const bot = all.flatMap((x) => x.messages.filter((m) => m.sentBy === "bot" && m.faqId));
     return c.json({
+      recent: await autoReplyLog.recent().catch(() => []),
       conversations: all.length,
       botReplies: bot.length,
       handoffs: all.filter((x) => x.handoff).length,

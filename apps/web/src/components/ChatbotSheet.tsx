@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ChatbotApi,
   type ChatbotStats,
+  describeAutoReply,
   type FaqItem,
   type StartersView,
   type TryResult,
@@ -181,6 +182,30 @@ export function ChatbotSheet({ apiBaseUrl, onClose }: Props) {
               <strong>{stats.conversations}</strong>
               <small>Hội thoại</small>
             </div>
+          </section>
+        )}
+
+        {stats?.recent && (
+          <section className="cb-card" aria-label="Tin nhắn gần đây bot đã xử lý">
+            <h3>Tin vào gần đây</h3>
+            {stats.recent.length === 0 ? (
+              <p className="cb-muted">
+                Chưa có tin nào đến webhook. Nếu khách đã nhắn mà ở đây trống, Facebook chưa gửi tin
+                về app: kiểm tra đăng ký webhook của Page và chế độ của app Meta.
+              </p>
+            ) : (
+              <ul className="cb-log">
+                {stats.recent.slice(0, 10).map((r, i) => (
+                  <li key={`${r.at}-${i}`} className={`cb-log-${r.action}`}>
+                    <strong>{r.customer}</strong>
+                    <span>{describeAutoReply(r)}</span>
+                    {r.at && (
+                      <small>{new Date(r.at).toLocaleString("vi-VN", { hour12: false })}</small>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
         )}
 

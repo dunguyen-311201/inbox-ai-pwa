@@ -132,3 +132,45 @@ export class InMemoryInboxVersion implements InboxVersion {
     this.n++;
   }
 }
+
+/** One line per incoming message: what the FAQ bot decided, so staff can see why it stayed silent. */
+export interface AutoReplyLogEntry {
+  at: string;
+  channel: Channel;
+  customer: string;
+  action: "replied" | "handoff" | "clarified" | "skipped" | "error";
+  reason?: string;
+  error?: string;
+}
+
+export interface AutoReplyLog {
+  record(entry: AutoReplyLogEntry): Promise<void>;
+  recent(): Promise<AutoReplyLogEntry[]>;
+}
+
+export class RedisAutoReplyLog implements AutoReplyLog {
+  constructor(
+    private readonly redis: RedisLike,
+    private readonly size = 20,
+    private readonly key = "chatbot:log",
+  ) {}
+  async record(entry: AutoReplyLogEntry) {
+    await this.redis.cmd("LPUSH", this.key, JSON.stringify(entry));
+    await this.redis.cmd("LTRIM", this.key, 0, this.size - 1);
+  }
+  async recent() {
+    const raw = (await this.redis.cmd<string[] | null>("LRANGE", this.key, 0, this.size - 1)) ?? [];
+    return raw.map((r) => JSON.parse(r) as AutoReplyLogEntry);
+  }
+}
+
+export class InMemoryAutoReplyLog implements AutoReplyLog {
+  private entries: AutoReplyLogEntry[] = [];
+  constructor(private readonly size = 20) {}
+  async record(entry: AutoReplyLogEntry) {
+    this.entries = [entry, ...this.entries].slice(0, this.size);
+  }
+  async recent() {
+    return [...this.entries];
+  }
+}
