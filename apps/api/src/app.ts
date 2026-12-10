@@ -362,7 +362,24 @@ export function createApp(deps: AppDeps) {
         rawBody: raw,
         signature: c.req.header("x-hub-signature-256") ?? "",
       });
-      if (!valid) return c.json({ error: "invalid_signature" }, 401);
+      if (!valid) {
+        // Facebook's own events failing here usually means MESSENGER_APP_SECRET is wrong.
+        const incoming = parseMessengerWebhook(body);
+        if (incoming.length) {
+          await autoReplyLog
+            .record({
+              at: new Date().toISOString(),
+              channel: "messenger",
+              customer: incoming[0]?.customer.displayName ?? "Không rõ",
+              action: "error",
+              reason: "invalid_signature",
+              error:
+                "Chữ ký webhook không khớp: kiểm tra MESSENGER_APP_SECRET trên Vercel đúng App Secret hiện tại rồi Redeploy",
+            })
+            .catch(() => {});
+        }
+        return c.json({ error: "invalid_signature" }, 401);
+      }
     }
     const messages = await withProfiles(parseMessengerWebhook(body), messenger?.profiles);
     return c.json({ received: await ingest(messages) });

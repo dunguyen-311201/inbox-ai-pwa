@@ -73,5 +73,8 @@ describe("describeAutoReply", () => {
       }),
     ).toMatch(/Gửi lỗi.*x/);
     expect(describeAutoReply({ action: "handoff", reason: "complaint" })).toMatch(/nhân viên/);
+    expect(describeAutoReply({ action: "error", reason: "invalid_signature", error: "x" })).toMatch(
+      /Chữ ký webhook sai/,
+    );
   });
 });

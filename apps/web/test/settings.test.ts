@@ -11,6 +11,11 @@ describe("settings defaults", () => {
   it("replaces the old fashion-shop sample saved on this device, but keeps the owner's own text", () => {
     const legacy = LEGACY_BUSINESS_CONTEXTS[0] ?? "";
     expect(withDefaults({ businessContext: legacy }).businessContext).toBe(AURA_CLINIC_CONTEXT);
+    const placeholderAura = LEGACY_BUSINESS_CONTEXTS[1] ?? "";
+    expect(placeholderAura).toMatch(/\[ĐỊA CHỈ\]/);
+    expect(withDefaults({ businessContext: placeholderAura }).businessContext).toBe(
+      AURA_CLINIC_CONTEXT,
+    );
     expect(withDefaults({ businessContext: "Spa của tôi" }).businessContext).toBe("Spa của tôi");
   });
 });
