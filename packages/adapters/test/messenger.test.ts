@@ -293,6 +293,37 @@ describe("MessengerProfileClient fallbacks", () => {
     expect(p.lastError).toBeUndefined();
   });
 
+  it("falls back to the Page's conversation participants when the profile API is blocked", async () => {
+    const blocked = ok({ error: { message: "(#100) Unsupported get request" } }, 400);
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(blocked)
+      .mockResolvedValueOnce(ok({ error: { message: "(#100) Unsupported get request" } }, 400))
+      .mockResolvedValueOnce(
+        ok({
+          data: [
+            {
+              id: "t_1",
+              participants: {
+                data: [
+                  { id: "PAGE1", name: "Aura Clinic" },
+                  { id: "P7", name: "Trần Thu Hà" },
+                ],
+              },
+            },
+          ],
+        }),
+      );
+    const p = new MessengerProfileClient("T", fetchImpl);
+    expect(await p.lookup("P7")).toEqual({ displayName: "Trần Thu Hà" });
+    const url = new URL((fetchImpl.mock.calls[2] as unknown as [string])[0]);
+    expect(url.pathname).toMatch(/\/me\/conversations$/);
+    expect(url.searchParams.get("user_id")).toBe("P7");
+    expect(url.searchParams.get("platform")).toBe("messenger");
+    expect(url.searchParams.get("fields")).toBe("participants");
+    expect(p.lastError).toBeUndefined();
+  });
+
   it("remembers the Graph error so /api/health can explain a missing name", async () => {
     const fetchImpl = vi.fn(async () =>
       ok({ error: { message: "(#230) Requires pages_messaging permission", code: 230 } }, 400),
