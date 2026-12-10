@@ -321,11 +321,46 @@ export class MessengerProfileClient {
 
   async lookup(psid: string): Promise<Omit<Customer, "externalId"> | null> {
     // Some apps may read only `name`; try the split fields first, then the plain one.
+    // Without Advanced "Business Asset User Profile Access" the profile API refuses
+    // non-role users; the Page's own conversation list may still carry their name.
     const found =
       (await this.fetchProfile(psid, "first_name,last_name,profile_pic")) ??
-      (await this.fetchProfile(psid, "name,profile_pic"));
+      (await this.fetchProfile(psid, "name,profile_pic")) ??
+      (await this.fetchFromConversations(psid));
     if (found) this.lastError = undefined;
     return found;
+  }
+
+  private async fetchFromConversations(psid: string): Promise<Omit<Customer, "externalId"> | null> {
+    const profileError = this.lastError?.message;
+    try {
+      const url = new URL(`${GRAPH}/${this.graphVersion}/me/conversations`);
+      url.searchParams.set("platform", "messenger");
+      url.searchParams.set("user_id", psid);
+      url.searchParams.set("fields", "participants");
+      const res = await this.fetchImpl(url.toString(), {
+        headers: { authorization: `Bearer ${this.pageAccessToken}` },
+      });
+      const j = (await res.json().catch(() => ({}))) as GraphError & {
+        data?: { participants?: { data?: { id?: string; name?: string }[] } }[];
+      };
+      const name = j.data
+        ?.flatMap((t) => t.participants?.data ?? [])
+        .find((p) => p.id === psid)
+        ?.name?.trim();
+      if (!res.ok || j.error || !name) {
+        const why = j.error?.message ?? (name ? `Graph HTTP ${res.status}` : "không có tên");
+        this.lastError = {
+          message: profileError ? `${profileError} | conversations: ${why}` : why,
+          at: new Date().toISOString(),
+        };
+        return null;
+      }
+      return { displayName: name };
+    } catch (err) {
+      this.lastError = { message: (err as Error).message, at: new Date().toISOString() };
+      return null;
+    }
   }
 
   private async fetchProfile(
