@@ -222,6 +222,27 @@ describe("Messenger webhook security", () => {
     expect((await app().request("/api/webhooks/messenger", req("sha256=00"))).status).toBe(401);
   });
 
+  it("shows rejected messages in the auto-reply log so a wrong App Secret is visible", async () => {
+    const a = app();
+    await a.request("/api/webhooks/messenger", req("sha256=00"));
+    const stats = (await (await a.request("/api/chatbot/stats")).json()) as {
+      recent: { action: string; reason?: string; error?: string }[];
+    };
+    expect(stats.recent[0]).toMatchObject({ action: "error", reason: "invalid_signature" });
+    expect(stats.recent[0]?.error).toMatch(/MESSENGER_APP_SECRET/);
+  });
+
+  it("does not log empty unsigned requests", async () => {
+    const a = app();
+    await a.request("/api/webhooks/messenger", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ object: "page", entry: [] }),
+    });
+    const stats = (await (await a.request("/api/chatbot/stats")).json()) as { recent: unknown[] };
+    expect(stats.recent).toEqual([]);
+  });
+
   it("accepts signed events and names the customer from their profile", async () => {
     const a = app();
     const res = await a.request("/api/webhooks/messenger", req(sig));
