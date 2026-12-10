@@ -253,6 +253,27 @@ describe("Messenger webhook security", () => {
     expect(inbox.conversations[0]?.customer.displayName).toBe("Nguyễn Lan");
   });
 
+  it("health explains why customer names are missing (Graph profile error)", async () => {
+    const a = createApp({
+      classifier: new RuleBasedClassifier(),
+      suggester: new TemplateReplySuggester(),
+      gateway: new MockChannelGateway(),
+      aiEnabled: false,
+      model: "rule-based",
+      rateLimitPerMinute: 1000,
+      messenger: {
+        profiles: {
+          lookup: async () => null,
+          lastError: { message: "(#230) Requires pages_messaging", at: "2026-12-10T00:00:00Z" },
+        },
+      },
+    });
+    const health = (await (await a.request("/api/health")).json()) as {
+      messengerProfileError: { message: string } | null;
+    };
+    expect(health.messengerProfileError?.message).toContain("#230");
+  });
+
   it("health reports messenger status and config wires it from env", async () => {
     const health = (await (await app().request("/api/health")).json()) as {
       channels: { messenger: string };

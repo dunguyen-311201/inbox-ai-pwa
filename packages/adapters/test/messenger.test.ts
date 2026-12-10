@@ -278,6 +278,32 @@ describe("MessengerProfileClient", () => {
   });
 });
 
+describe("MessengerProfileClient fallbacks", () => {
+  it("falls back to the plain name field when first/last name are not allowed", async () => {
+    const fetchImpl = vi
+      .fn()
+      .mockResolvedValueOnce(
+        ok({ error: { message: "(#100) Tried accessing nonexisting field (first_name)" } }, 400),
+      )
+      .mockResolvedValueOnce(ok({ name: "Lan Nguyễn", id: "P1" }));
+    const p = new MessengerProfileClient("T", fetchImpl);
+    expect(await p.lookup("P1")).toEqual({ displayName: "Lan Nguyễn" });
+    const url = new URL((fetchImpl.mock.calls[1] as unknown as [string])[0]);
+    expect(url.searchParams.get("fields")).toBe("name,profile_pic");
+    expect(p.lastError).toBeUndefined();
+  });
+
+  it("remembers the Graph error so /api/health can explain a missing name", async () => {
+    const fetchImpl = vi.fn(async () =>
+      ok({ error: { message: "(#230) Requires pages_messaging permission", code: 230 } }, 400),
+    );
+    const p = new MessengerProfileClient("T", fetchImpl);
+    expect(await p.lookup("P9")).toBeNull();
+    expect(p.lastError?.message).toContain("#230");
+    expect(p.lastError?.at).toMatch(/^\d{4}-/);
+  });
+});
+
 describe("Messenger quick replies (chatbot follow-up questions)", () => {
   it("sends follow-up questions as quick reply buttons", async () => {
     const fetchImpl = vi.fn(async () => ok({ message_id: "m.1" }));

@@ -42,6 +42,18 @@ describe("ServerInbox", () => {
     expect((await repo.findById("conv-z1"))?.customer.displayName).toBe("Lan Anh");
   });
 
+  it("drops local-only conversations (demo data) so the inbox shows only real chats", async () => {
+    const repo = new KeyValueConversationRepository(memory());
+    await repo.save(Conversation.fromSnapshot(snapshot({ id: "demo-1" })));
+    const inbox = new ServerInbox(
+      "",
+      repo,
+      vi.fn(async () => json({ conversations: [snapshot()] })),
+    );
+    expect(await inbox.sync()).toBe(2);
+    expect((await repo.list()).map((c) => c.id)).toEqual(["conv-z1"]);
+  });
+
   it("keeps local read state until the server has a new message", async () => {
     const repo = new KeyValueConversationRepository(memory());
     const local = Conversation.fromSnapshot(snapshot());

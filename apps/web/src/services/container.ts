@@ -27,6 +27,8 @@ import type { Settings } from "./settings";
 
 export interface Container {
   repo: ConversationRepository & { clear(): void };
+  /** Server mode shows only real channel conversations: no demo seed data. */
+  serverMode: boolean;
   receive: ReceiveIncomingMessage;
   suggest: GenerateReplySuggestions;
   reply: { execute(input: { conversationId: string; text: string }): Promise<Conversation> };
@@ -118,6 +120,7 @@ export function createContainer(
     list: new ListInbox(repo),
     stats: new GetInboxStats(repo),
     aiLabel,
+    serverMode: server !== null,
     onAiError: (cb) => {
       errorListener = cb;
     },
@@ -126,7 +129,7 @@ export function createContainer(
 
 /** Seed demo data once, classified with the offline rules so first paint is instant. */
 export async function seedIfEmpty(c: Container) {
-  if ((await c.repo.list()).length > 0) return;
+  if (c.serverMode || (await c.repo.list()).length > 0) return;
   const seeder = new ReceiveIncomingMessage(
     c.repo,
     new RuleBasedClassifier(),

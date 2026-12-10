@@ -81,16 +81,18 @@ export function App() {
           </>
         )}
         <div className="fab-row">
-          <button
-            type="button"
-            className="fab ghost-fab"
-            onClick={inbox.simulate}
-            disabled={inbox.busy === "simulate"}
-            aria-label="Mô phỏng tin nhắn mới"
-          >
-            <Icon.Plus />
-            <span>{inbox.busy === "simulate" ? "Đang phân loại…" : "Mô phỏng tin"}</span>
-          </button>
+          {settings.mode !== "server" && (
+            <button
+              type="button"
+              className="fab ghost-fab"
+              onClick={inbox.simulate}
+              disabled={inbox.busy === "simulate"}
+              aria-label="Mô phỏng tin nhắn mới"
+            >
+              <Icon.Plus />
+              <span>{inbox.busy === "simulate" ? "Đang phân loại…" : "Mô phỏng tin"}</span>
+            </button>
+          )}
           {waitingCount > 0 && (
             <button type="button" className="fab" onClick={inbox.startFocus}>
               <Icon.Play /> Lướt {waitingCount} tin

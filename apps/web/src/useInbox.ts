@@ -48,7 +48,8 @@ export function useInbox(settings: Settings) {
   }, [container, filter, selectedId]);
 
   useEffect(() => {
-    // Real conversations first, so demo seed data only appears when the server inbox is empty.
+    // Server mode: only real conversations (sync also drops demo chats cached on this device).
+    // Demo mode: seed sample chats when the inbox is empty.
     container
       .sync()
       .then(() => seedIfEmpty(container))
@@ -169,6 +170,7 @@ export function useInbox(settings: Settings) {
       container.repo.clear();
       setSelectedId(null);
       setQueue([]);
+      await container.sync();
       await seedIfEmpty(container);
       await refresh();
     },
