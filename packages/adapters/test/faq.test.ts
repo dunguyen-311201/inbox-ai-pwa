@@ -1,6 +1,7 @@
 import { FaqEntry, FaqKnowledgeBase } from "@inbox/core";
 import { describe, expect, it, vi } from "vitest";
 import {
+  AURA_CLINIC_CONTEXT,
   AURA_CLINIC_FAQ,
   CachedFaqMatcher,
   ClinicSafetyPolicy,
@@ -27,9 +28,11 @@ describe("Aura Clinic sample FAQ", () => {
     }
   });
 
-  it("marks clinic-specific facts (prices, address, hours) as placeholders to fill in", () => {
-    expect(byId("price-list")?.needsOwnerInput()).toBe(true);
-    expect(byId("address")?.needsOwnerInput()).toBe(true);
+  it("ships mock clinic facts so every answer can be auto-sent in the demo", () => {
+    const pending = entries.filter((e) => e.needsOwnerInput()).map((e) => e.id);
+    expect(pending).toEqual([]);
+    expect(AURA_CLINIC_CONTEXT).not.toMatch(/\[[A-ZĐ]/);
+    expect(byId("address")?.link?.url).toMatch(/^https:\/\/www\.google\.com\/maps/);
   });
 });
 
