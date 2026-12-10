@@ -64,6 +64,9 @@ describe("describeAutoReply", () => {
   it("explains the bot's decision in Vietnamese", async () => {
     const { describeAutoReply } = await import("../src/services/chatbot-api");
     expect(describeAutoReply({ action: "replied" })).toBe("Bot đã tự trả lời");
+    expect(
+      describeAutoReply({ action: "error", reason: "profile_lookup", error: "(#230) x" }),
+    ).toMatch(/Không lấy được tên khách.*#230/);
     expect(describeAutoReply({ action: "skipped", reason: "disabled" })).toMatch(/đang tắt/);
     expect(
       describeAutoReply({

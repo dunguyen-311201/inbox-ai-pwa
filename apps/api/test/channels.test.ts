@@ -274,6 +274,36 @@ describe("Messenger webhook security", () => {
     expect(health.messengerProfileError?.message).toContain("#230");
   });
 
+  it("logs a failed name lookup once per customer, so the Chatbot tab shows the Graph error", async () => {
+    const profiles = {
+      lastError: undefined as { message: string; at: string } | undefined,
+      lookup: vi.fn(async () => {
+        profiles.lastError = {
+          message: "(#230) Requires pages_messaging",
+          at: "2026-12-10T00:00:00Z",
+        };
+        return null;
+      }),
+    };
+    const a = createApp({
+      classifier: new RuleBasedClassifier(),
+      suggester: new TemplateReplySuggester(),
+      gateway: new MockChannelGateway(),
+      aiEnabled: false,
+      model: "rule-based",
+      rateLimitPerMinute: 1000,
+      messenger: { appSecret: "APP_SECRET", profiles },
+    });
+    await a.request("/api/webhooks/messenger", req(sig));
+    await a.request("/api/webhooks/messenger", req(sig));
+    const stats = (await (await a.request("/api/chatbot/stats")).json()) as {
+      recent: { reason?: string; error?: string }[];
+    };
+    const lookups = stats.recent.filter((r) => r.reason === "profile_lookup");
+    expect(lookups).toHaveLength(1);
+    expect(lookups[0]?.error).toContain("#230");
+  });
+
   it("health reports messenger status and config wires it from env", async () => {
     const health = (await (await app().request("/api/health")).json()) as {
       channels: { messenger: string };
