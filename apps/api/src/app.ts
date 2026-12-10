@@ -288,6 +288,8 @@ export function createApp(deps: AppDeps) {
 
   // ---- Channel webhooks (inbound) ----
   /** Real customer names for first-time senders; failures keep the placeholder name. */
+  /** Customers whose failed name lookup was already logged (once per instance). */
+  const profileFailuresLogged = new Set<string>();
   const withProfiles = async (messages: IncomingMessage[], profiles?: ProfileLookup) => {
     if (!profiles) return messages;
     for (const m of messages) {
@@ -295,7 +297,23 @@ export function createApp(deps: AppDeps) {
       // Look up new senders, and existing ones still shown with the placeholder name.
       if (existing && existing.customer.displayName !== m.customer.displayName) continue;
       const profile = await profiles.lookup(m.customer.externalId);
-      if (!profile) continue;
+      if (!profile) {
+        const key = `${m.channel}:${m.customer.externalId}`;
+        if (!profileFailuresLogged.has(key)) {
+          profileFailuresLogged.add(key);
+          await autoReplyLog
+            .record({
+              at: new Date().toISOString(),
+              channel: m.channel,
+              customer: m.customer.displayName,
+              action: "error",
+              reason: "profile_lookup",
+              error: profiles.lastError?.message ?? "không rõ",
+            })
+            .catch(() => {});
+        }
+        continue;
+      }
       m.customer = { externalId: m.customer.externalId, ...profile };
       if (existing) {
         existing.updateCustomerProfile(profile);

@@ -52,6 +52,9 @@ export function describeAutoReply(item: Pick<AutoReplyLogItem, "action" | "reaso
     case "handoff":
       return `Chuyển nhân viên${item.reason ? ` (${HANDOFF_LABELS[item.reason as HandoffReason] ?? item.reason})` : ""}`;
     case "error":
+      if (item.reason === "profile_lookup") {
+        return `Không lấy được tên khách từ Facebook: ${item.error ?? "không rõ"}`;
+      }
       if (item.reason === "invalid_signature") {
         return "Chữ ký webhook sai, tin bị từ chối: kiểm tra MESSENGER_APP_SECRET trên Vercel rồi Redeploy";
       }
