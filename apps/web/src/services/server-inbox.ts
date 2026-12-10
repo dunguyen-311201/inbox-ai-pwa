@@ -8,7 +8,7 @@ import { Conversation, type ConversationRepository, type ConversationSnapshot } 
 export class ServerInbox {
   constructor(
     private readonly baseUrl: string,
-    private readonly repo: ConversationRepository,
+    private readonly repo: ConversationRepository & { remove(id: string): void },
     private readonly fetchImpl: typeof fetch = (...a) => fetch(...a),
   ) {}
 
@@ -40,6 +40,13 @@ export class ServerInbox {
       // Keep local state (read, suggestions) unless the server has a message we have not seen.
       if (local && s.messages.every((m) => local.hasMessage(m.id))) continue;
       await this.repo.save(Conversation.fromSnapshot(s));
+      changed++;
+    }
+    // The server is the source of truth: drop demo/simulated chats cached on this device.
+    const onServer = new Set(conversations.map((s) => s.id));
+    for (const local of await this.repo.list()) {
+      if (onServer.has(local.id)) continue;
+      this.repo.remove(local.id);
       changed++;
     }
     return changed;

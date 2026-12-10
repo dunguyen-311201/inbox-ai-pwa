@@ -50,6 +50,12 @@ export class KeyValueConversationRepository implements ConversationRepository {
     return Object.values(this.read()).map((s) => Conversation.fromSnapshot(s));
   }
 
+  remove(id: string) {
+    const all = this.read();
+    delete all[id];
+    this.store.setItem(this.key, JSON.stringify(all));
+  }
+
   clear() {
     this.store.setItem(this.key, "{}");
   }

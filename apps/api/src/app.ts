@@ -54,7 +54,11 @@ import { cors } from "hono/cors";
 import { z } from "zod";
 import { createRateLimiter } from "./rate-limit";
 
-type ProfileLookup = { lookup(id: string): Promise<Omit<Customer, "externalId"> | null> };
+type ProfileLookup = {
+  lookup(id: string): Promise<Omit<Customer, "externalId"> | null>;
+  /** Last lookup failure, for /api/health. */
+  lastError?: { message: string; at: string } | undefined;
+};
 
 export interface MessengerDeps {
   /** Meta App Secret; when set, events without a valid X-Hub-Signature-256 are rejected. */
@@ -250,6 +254,7 @@ export function createApp(deps: AppDeps) {
       model: deps.model,
       inbox: deps.inbox ?? "memory",
       aiError: deps.aiStatus?.().lastError ?? null,
+      messengerProfileError: deps.messenger?.profiles?.lastError ?? null,
       channels: { zalo: await zaloStatus(), messenger: deps.messenger ? "connected" : "off" },
     }),
   );

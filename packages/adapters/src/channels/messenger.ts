@@ -316,23 +316,47 @@ export class MessengerProfileClient {
     private readonly graphVersion = "v21.0",
   ) {}
 
+  /** Last Graph failure, shown by /api/health to explain "Khách Messenger 1234" names. */
+  lastError?: { message: string; at: string };
+
   async lookup(psid: string): Promise<Omit<Customer, "externalId"> | null> {
+    // Some apps may read only `name`; try the split fields first, then the plain one.
+    const found =
+      (await this.fetchProfile(psid, "first_name,last_name,profile_pic")) ??
+      (await this.fetchProfile(psid, "name,profile_pic"));
+    if (found) this.lastError = undefined;
+    return found;
+  }
+
+  private async fetchProfile(
+    psid: string,
+    fields: string,
+  ): Promise<Omit<Customer, "externalId"> | null> {
     try {
       const url = new URL(`${GRAPH}/${this.graphVersion}/${encodeURIComponent(psid)}`);
-      url.searchParams.set("fields", "first_name,last_name,profile_pic");
+      url.searchParams.set("fields", fields);
       const res = await this.fetchImpl(url.toString(), {
         headers: { authorization: `Bearer ${this.pageAccessToken}` },
       });
       const j = (await res.json().catch(() => ({}))) as GraphError & {
+        name?: string;
         first_name?: string;
         last_name?: string;
         profile_pic?: string;
       };
       // Vietnamese order: family name first.
-      const name = [j.last_name, j.first_name].filter(Boolean).join(" ").trim();
-      if (!res.ok || j.error || !name) return null;
+      const name = ([j.last_name, j.first_name].filter(Boolean).join(" ") || j.name || "").trim();
+      if (!res.ok || j.error || !name) {
+        this.lastError = {
+          message:
+            j.error?.message ?? (name ? `Graph HTTP ${res.status}` : "Graph không trả về tên"),
+          at: new Date().toISOString(),
+        };
+        return null;
+      }
       return { displayName: name, ...(j.profile_pic ? { avatarUrl: j.profile_pic } : {}) };
-    } catch {
+    } catch (err) {
+      this.lastError = { message: (err as Error).message, at: new Date().toISOString() };
       return null;
     }
   }
