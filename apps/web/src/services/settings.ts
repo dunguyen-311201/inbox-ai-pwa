@@ -17,6 +17,7 @@ export const DEFAULT_BUSINESS_CONTEXT = AURA_CLINIC_CONTEXT;
 /** Earlier built-in samples: replaced by the current default when found in saved settings. */
 export const LEGACY_BUSINESS_CONTEXTS = [
   "Shop thời trang nữ online. Giao hàng toàn quốc 2–4 ngày, phí ship 30k, miễn phí đơn từ 500k. Đổi trả trong 7 ngày nếu lỗi do shop. Thanh toán COD, chuyển khoản, MoMo.",
+  'Aura Clinic, phòng khám da liễu – thẩm mỹ tại [ĐỊA CHỈ], Quận 7, TP.HCM. Mở cửa [GIỜ MỞ CỬA]. Dịch vụ: trị mụn, trị nám/tàn nhang, triệt lông, [DỊCH VỤ KHÁC]. Liệu trình do bác sĩ chỉ định sau buổi soi da [MIỄN PHÍ / GIÁ]. Không chẩn đoán, không hứa hẹn kết quả qua tin nhắn; câu hỏi về triệu chứng, thuốc, biến chứng thì mời khách gặp bác sĩ. Thanh toán: [TIỀN MẶT, CHUYỂN KHOẢN, THẺ, TRẢ GÓP]. Xưng "Aura Clinic", gọi khách là "bạn", lịch sự, có "dạ/ạ".',
 ];
 
 export const DEFAULT_SETTINGS: Settings = {
