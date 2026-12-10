@@ -4,6 +4,7 @@ import type { RedisLike } from "../src";
 export class FakeRedis implements RedisLike {
   readonly kv = new Map<string, string>();
   readonly hashes = new Map<string, Map<string, string>>();
+  readonly lists = new Map<string, string[]>();
   async cmd<T>(...args: (string | number)[]): Promise<T> {
     const [op, key = "", ...rest] = args.map(String);
     const h = () => {
@@ -34,6 +35,19 @@ export class FakeRedis implements RedisLike {
         return (h().get(rest[0] ?? "") ?? null) as T;
       case "HVALS":
         return [...h().values()] as T;
+      case "LPUSH": {
+        const l = this.lists.get(key) ?? [];
+        l.unshift(...rest);
+        this.lists.set(key, l);
+        return l.length as T;
+      }
+      case "LTRIM": {
+        const l = this.lists.get(key) ?? [];
+        this.lists.set(key, l.slice(Number(rest[0]), Number(rest[1]) + 1));
+        return "OK" as T;
+      }
+      case "LRANGE":
+        return (this.lists.get(key) ?? []).slice(Number(rest[0]), Number(rest[1]) + 1) as T;
       default:
         throw new Error(`FakeRedis: unsupported ${op}`);
     }

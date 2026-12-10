@@ -1351,6 +1351,46 @@ fieldset.chips {
   border-radius: 16px;
   background: var(--surface-2);
 }
+.cb-card h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.cb-muted {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+.cb-log {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cb-log li {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  font-size: 13px;
+}
+.cb-log li span {
+  color: var(--text-2);
+}
+.cb-log li small {
+  color: var(--muted);
+}
+.cb-log .cb-log-replied,
+.cb-log .cb-log-clarified {
+  border-left-color: var(--ok);
+}
+.cb-log .cb-log-error,
+.cb-log .cb-log-skipped {
+  border-left-color: var(--hot);
+}
 .cb-switch {
   display: flex;
   gap: 12px;

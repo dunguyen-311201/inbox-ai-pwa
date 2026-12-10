@@ -53,6 +53,9 @@ writeFileSync(
           continue: true,
         },
         { src: "/api(?:/.*)?", dest: "/api" },
+        // Public legal pages (Meta app settings: privacy policy + data deletion instructions).
+        { src: "/privacy/?", dest: "/privacy.html" },
+        { src: "/data-deletion/?", dest: "/data-deletion.html" },
         { handle: "filesystem" },
         { src: "/(.*)", dest: "/index.html" },
       ],

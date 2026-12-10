@@ -1,4 +1,9 @@
-import type { AutoReplySettings, FaqEntryProps, HandoffReason } from "@inbox/core";
+import {
+  type AutoReplySettings,
+  type FaqEntryProps,
+  HANDOFF_LABELS,
+  type HandoffReason,
+} from "@inbox/core";
 
 export type FaqItem = FaqEntryProps & { needsOwnerInput?: boolean };
 
@@ -16,7 +21,47 @@ export interface TryResult {
   } | null;
 }
 
+export interface AutoReplyLogItem {
+  at?: string;
+  channel?: string;
+  customer?: string;
+  action: "replied" | "handoff" | "clarified" | "skipped" | "error";
+  reason?: string;
+  error?: string;
+}
+
+const SKIP_LABELS: Record<string, string> = {
+  disabled: "Không trả lời: tự trả lời đang tắt",
+  no_message: "Không trả lời: không có tin của khách",
+  already_answered: "Không trả lời: tin này đã được trả lời",
+  human_handling: "Không trả lời: nhân viên đang xử lý hội thoại này",
+  outside_window: "Không trả lời: quá thời hạn trả lời của kênh",
+  no_match: "Không trả lời: không tìm thấy câu FAQ phù hợp",
+  low_confidence: "Chưa gửi: bot chưa đủ chắc, đã gợi ý sẵn cho nhân viên",
+  needs_owner_input: "Chưa gửi: câu trả lời FAQ cần chủ shop điền",
+  sticker: "Không trả lời: khách gửi sticker",
+};
+
+/** One line, in Vietnamese, explaining what the bot did with an incoming message. */
+export function describeAutoReply(item: Pick<AutoReplyLogItem, "action" | "reason" | "error">) {
+  switch (item.action) {
+    case "replied":
+      return "Bot đã tự trả lời";
+    case "clarified":
+      return "Bot đã hỏi lại khách để hiểu rõ";
+    case "handoff":
+      return `Chuyển nhân viên${item.reason ? ` (${HANDOFF_LABELS[item.reason as HandoffReason] ?? item.reason})` : ""}`;
+    case "error":
+      return `Lỗi khi tự trả lời: ${item.error ?? "không rõ"}`;
+    default:
+      if (item.reason === "send_failed") return `Gửi lỗi: ${item.error ?? "không rõ"}`;
+      return SKIP_LABELS[item.reason ?? ""] ?? `Không trả lời (${item.reason ?? "không rõ"})`;
+  }
+}
+
 export interface ChatbotStats {
+  /** Newest first: what the bot did with each recent incoming message. */
+  recent?: AutoReplyLogItem[];
   conversations: number;
   botReplies: number;
   handoffs: number;

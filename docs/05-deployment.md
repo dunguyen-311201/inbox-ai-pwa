@@ -56,6 +56,11 @@ trong app (admin, developer, tester) nhắn và nhận trả lời được. Mu�
 7. Dùng tài khoản Facebook là admin của app, nhắn vào Fanpage → tin hiện trong app → trả lời gửi về Messenger.
    `/api/health` báo `channels.messenger = "connected"`.
 
+**Bot không tự trả lời?** Mở tab **Chatbot → Tin vào gần đây**. Mỗi tin vào có một dòng ghi bot đã làm gì
+(đã trả lời, đang tắt, gửi lỗi kèm lý do của Facebook…). Khách đã nhắn mà danh sách trống nghĩa là Facebook
+chưa gửi tin về: kiểm tra Page đã **Add subscriptions** (`messages`, `messaging_postbacks`) và app Meta đang ở
+chế độ phát triển (chỉ người có vai trò trong app mới nhắn được).
+
 Webhook kiểm tra `X-Hub-Signature-256` bằng App Secret, nên tin giả mạo bị từ chối. Messenger chỉ cho trả lời
 trong 24 giờ sau tin cuối của khách.
 ### Zalo OA (ADR-0014)

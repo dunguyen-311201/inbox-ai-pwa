@@ -301,3 +301,41 @@ describe("Starter questions (Messenger ice breakers)", () => {
     expect((await res.json()).error).toBe("messenger_not_connected");
   });
 });
+
+describe("Auto-reply log (why the bot did or did not answer)", () => {
+  it("records each incoming message with the bot's decision, newest first", async () => {
+    const { app } = setup();
+    await app.request("/api/webhooks/messenger", json(messengerEvent("mấy giờ mở cửa ạ", "m1")));
+    const stats = (await (await app.request("/api/chatbot/stats")).json()) as {
+      recent: { channel: string; customer: string; action: string; reason?: string; at: string }[];
+    };
+    expect(stats.recent[0]).toMatchObject({
+      channel: "messenger",
+      customer: "Khách Messenger SID1",
+      action: "replied",
+    });
+    expect(stats.recent[0]?.at).toBeTruthy();
+  });
+
+  it("records the reason when auto-reply is off", async () => {
+    const { app } = setup({ enabled: false });
+    await app.request("/api/webhooks/messenger", json(messengerEvent("mấy giờ mở cửa ạ")));
+    const stats = (await (await app.request("/api/chatbot/stats")).json()) as {
+      recent: { action: string; reason?: string }[];
+    };
+    expect(stats.recent[0]).toMatchObject({ action: "skipped", reason: "disabled" });
+  });
+
+  it("records the channel's error when sending the reply fails", async () => {
+    const { app, gateway } = setup();
+    gateway.send = async () => {
+      throw new Error("Messenger send failed: (#551) This person isn't available right now.");
+    };
+    await app.request("/api/webhooks/messenger", json(messengerEvent("mấy giờ mở cửa ạ")));
+    const stats = (await (await app.request("/api/chatbot/stats")).json()) as {
+      recent: { action: string; reason?: string; error?: string }[];
+    };
+    expect(stats.recent[0]).toMatchObject({ action: "skipped", reason: "send_failed" });
+    expect(stats.recent[0]?.error).toContain("isn't available");
+  });
+});

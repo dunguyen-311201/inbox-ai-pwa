@@ -59,3 +59,19 @@ describe("ChatbotApi", () => {
     expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({ text: "ở đâu" });
   });
 });
+
+describe("describeAutoReply", () => {
+  it("explains the bot's decision in Vietnamese", async () => {
+    const { describeAutoReply } = await import("../src/services/chatbot-api");
+    expect(describeAutoReply({ action: "replied" })).toBe("Bot đã tự trả lời");
+    expect(describeAutoReply({ action: "skipped", reason: "disabled" })).toMatch(/đang tắt/);
+    expect(
+      describeAutoReply({
+        action: "skipped",
+        reason: "send_failed",
+        error: "Messenger send failed: x",
+      }),
+    ).toMatch(/Gửi lỗi.*x/);
+    expect(describeAutoReply({ action: "handoff", reason: "complaint" })).toMatch(/nhân viên/);
+  });
+});
